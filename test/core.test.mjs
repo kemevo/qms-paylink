@@ -90,3 +90,20 @@ test('the downloadable receipt carries what is needed to re-check it', () => {
   assert.equal(rec.reference, req.ref); assert.equal(rec.block, 100); assert.equal(rec.chainId, cfg.chainId); assert.equal(rec.blockTime, '2027-01-15T08:00:00.000Z');
   assert.match(rec.verify, /finalized/);
 });
+
+import { signedBy, requestMessage, messageHash } from '../src/core.mjs';
+test('the signed text names every field, and the hash follows the personal_sign rule', () => {
+  const c = { ...cfg, name: 'QMS Testnet', chainId: 19480 }, m = requestMessage(c, req);
+  for (const part of ['19480', c.contract, '1.5 QMS', REF, 'Order #7 & more']) assert.ok(m.includes(part), part);
+  assert.notEqual(requestMessage(c, req), requestMessage(c, { ...req, amount: '15' }));
+  assert.equal(messageHash('hello'), '0x50b2c43fd39106bafbba0da34fc430e1f91e3c96ea2acee2bc34119f92b37750');
+});
+test('signature check: recipient, someone else, no signature, malformed', async () => {
+  const sig = '0x' + '1'.repeat(128) + '1c', signed = makeRequest(cfg, { ...req, sig });
+  const net = recovered => ({ fetchFn: async (u, o) => { const b = JSON.parse(o.body); return { ok: true, status: 200, json: async () => ({ result: b.method === 'eth_getCode' ? '0x' : pad(recovered) }) }; } });
+  assert.equal(await signedBy(cfg, signed, net(B)), 'recipient');
+  assert.equal(await signedBy(cfg, signed, net(A)), 'invalid');
+  assert.equal(await signedBy(cfg, req, net(B)), 'none');
+  assert.throws(() => makeRequest(cfg, { ...req, sig: '0x1234' }), /signature/);
+  assert.deepEqual(parseRequest(cfg, requestQuery(signed)), signed);
+});

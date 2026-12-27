@@ -76,6 +76,23 @@ try {
   await step('the note is marked as unverified', async () => {
     await p.goto(link); await p.reload(); assert.match(await text('#v'), /Not verified/);
   });
+  await step('the receiving wallet signs a request; a changed link is caught and cannot be paid', async () => {
+    await p.goto('file://' + page0); await p.reload(); await p.fill('#to', payer); await p.fill('#amt', '0.2'); await p.selectOption('#tok', 'ETH'); await p.fill('#note', 'Rent');
+    await p.click('#f button'); await p.click('#sign');
+    await p.waitForFunction(() => document.querySelector('#msg').innerText.includes('Signed'));
+    const signed = await p.inputValue('#url'); assert.match(signed, /sig=0x[0-9a-f]{130}/);
+    await p.goto(signed); await p.reload();
+    await p.waitForFunction(() => document.querySelector('#sig').innerText.includes('Signed by the receiving wallet')); assert.equal(await p.isVisible('#pay'), true);
+    for (const forged of [signed.replace('amount=0.2', 'amount=20'), signed.replace('note=Rent', 'note=Refund'), signed.replace(payer.toLowerCase(), shop.toLowerCase())]) {
+      await p.goto(forged); await p.reload();
+      await p.waitForFunction(() => document.querySelector('#sig').innerText.includes('does not match')); assert.equal(await p.isVisible('#pay'), false);
+    }
+    await p.goto(link); await p.reload(); await p.waitForFunction(() => document.querySelector('#sig').innerText.includes('Not signed'));
+  });
+  await step('only the receiving wallet can sign', async () => {
+    await request('1', 'ETH', ''); await p.click('#sign');
+    await p.waitForFunction(() => document.querySelector('#msg').innerText.includes('Only the receiving wallet'));
+  });
   await step('a receipt link with a changed amount is refused', async () => {
     await p.goto(receipt.replace('amount=1.5', 'amount=150')); await p.reload();
     await p.waitForFunction(() => document.querySelector('#st')?.innerText.includes('Not a payment for this request'));

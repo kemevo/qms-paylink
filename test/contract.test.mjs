@@ -76,3 +76,20 @@ test('the page uses the same selectors and event topic as the compiled contract'
   for (const [k, sig] of [['approve', 'approve(address,uint256)'], ['allowance', 'allowance(address,address)'], ['balanceOf', 'balanceOf(address)']])
     assert.equal('0x' + abi[k], (await a.rpc('web3_sha3', ['0x' + Buffer.from(sig).toString('hex')])).slice(0, 10));
 });
+
+test('a request signed by a real key verifies through the chain, and any change breaks it', async () => {
+  const { makeRequest, requestMessage, signedBy } = await import('../src/core.mjs');
+  const a = await startAnvil(8961);
+  try {
+    const cfg = { name: 'Local', chainId: 31337, rpc: a.url, contract: '0x' + 'c'.repeat(40), tokens: [{ symbol: 'ETH', address: null, decimals: 18 }] };
+    const [, signer, other] = a.accounts, r = makeRequest(cfg, { to: signer, symbol: 'ETH', amount: '1', note: 'Rent' });
+    const hex = '0x' + Buffer.from(requestMessage(cfg, r)).toString('hex');
+    const sig = await a.rpc('personal_sign', [hex, signer]).catch(() => a.rpc('eth_sign', [signer, hex]));
+    const signed = makeRequest(cfg, { ...r, sig });
+    assert.equal(await signedBy(cfg, signed), 'recipient');
+    assert.equal(await signedBy(cfg, { ...signed, amount: '2' }), 'invalid');
+    assert.equal(await signedBy(cfg, { ...signed, note: 'Refund' }), 'invalid');
+    assert.equal(await signedBy(cfg, { ...signed, to: other.toLowerCase() }), 'invalid');
+    assert.equal(await signedBy({ ...cfg, chainId: 1 }, signed), 'invalid');
+  } finally { a.stop(); }
+});

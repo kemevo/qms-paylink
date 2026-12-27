@@ -49,19 +49,31 @@ function viewCreate(){
   $('me').onclick=async()=>{try{say('');$('to').value=(await connect()).account}catch(e){say(e.message,'bad')}};
   $('f').onsubmit=e=>{e.preventDefault();try{say('');
     const r=makeRequest(CFG,{to:$('to').value.trim(),symbol:$('tok').value,amount:$('amt').value,note:$('note').value}),url=`${here()}#pay?${requestQuery(r)}`;
-    $('res').innerHTML=`<h2>Share this link</h2>${details(r)}<input id="url" class="mono" readonly value="${esc(url)}"><button id="cp">Copy link</button><a href="${esc(url)}">Open</a>`;
-    $('cp').onclick=async()=>{await navigator.clipboard.writeText(url);say('Link copied.','ok')};
+    $('res').innerHTML=`<h2>Share this link</h2>${details(r)}<input id="url" class="mono" readonly value="${esc(url)}"><button id="cp">Copy link</button><button type="button" class="s" id="sign">Sign with my wallet</button><a id="open" href="${esc(url)}">Open</a><p>Signing is optional and free. It lets the payer see that the receiving wallet made this request and that nothing in it was changed.</p>`;
+    let link=url;$('cp').onclick=async()=>{await navigator.clipboard.writeText(link);say('Link copied.','ok')};
+    $('sign').onclick=async()=>{try{say('Waiting for your wallet…');const {w,account}=await connect();
+      if(account!==r.to) throw new Error('Only the receiving wallet can sign. Your wallet is '+checksum(account)+'.');
+      const msg=requestMessage(CFG,r),sig=await w.request({method:'personal_sign',params:['0x'+[...new TextEncoder().encode(msg)].map(b=>b.toString(16).padStart(2,'0')).join(''),account]});
+      const signed=makeRequest(CFG,{...r,symbol:r.symbol,sig});if(await signedBy(CFG,signed)!=='recipient') throw new Error('The wallet returned a signature that does not verify.');
+      link=`${here()}#pay?${requestQuery(signed)}`;$('url').value=link;$('open').href=link;$('sign').remove();say('Signed. Share the new link.','ok');
+    }catch(e){say(e.code===4001?'You cancelled the request in your wallet.':(e.message||'Signing failed.'),'bad')}};
   }catch(e){say(e.message,'bad')}};
 }
 
 async function viewPay(q){
   let r; try{r=parseRequest(CFG,q)}catch(e){$('v').innerHTML='';return say('This payment link is not valid: '+e.message,'bad')}
-  $('v').innerHTML=`<h2>Payment request</h2>${details(r)}<p>Check the address and amount before you pay. Anyone can create a link, and nothing in it proves who sent it to you.</p><div id="prev">${CFG.explorer?'<p>Checking whether this request is already paid…</p>':''}</div><button id="pay">Connect wallet and pay</button>`;
+  $('v').innerHTML=`<h2>Payment request</h2>${details(r)}<p>Check the address and amount before you pay. Anyone can create a link, and nothing in it proves who sent it to you.</p><div id="sig"></div><div id="prev">${CFG.explorer?'<p>Checking whether this request is already paid…</p>':''}</div><button id="pay">Connect wallet and pay</button>`;
   if(!CFG.contract){$('pay').disabled=true;return say('Payments are not open yet: the contract is not deployed.','warn')}
+  if(r.sig) $('pay').hidden=true;
+  signedBy(CFG,r).then(w=>{if(!$('sig'))return;
+    if(w==='recipient'){$('sig').innerHTML='<p class="ok">Signed by the receiving wallet. The address, amount, token, reference and note are as that wallet set them.</p>';if(!$('again'))$('pay').hidden=false}
+    else if(w==='invalid'){$('pay').hidden=true;$('sig').innerHTML='<p class="bad">The signature on this link does not match its contents. The link was changed or forged. Do not pay.</p>'}
+    else $('sig').innerHTML='<p>Not signed: nothing shows that the receiving wallet made this request.</p>';
+  }).catch(()=>{if($('sig')){$('sig').innerHTML='<p class="warn">Could not check the signature on this link. Reload to try again.</p>'}});
   const STATE={final:'paid and final','awaiting finality':'paid, waiting for finality','sources disagree':'needs review'};
   if(CFG.explorer)findPayments(CFG,r).then(p=>{if(!$('prev'))return;if(!p.length){$('prev').innerHTML='<p>Status: not paid yet.</p>';return}
     $('prev').innerHTML=`<p class="warn">This request is already paid. Paying again sends the money a second time.</p><p>${p.map(x=>`<a href="#receipt?${esc(requestQuery(r))}&tx=${esc(x.tx)}">Receipt (${esc(STATE[x.status]||x.status)})</a>`).join(', ')}</p><button type="button" class="s" id="again">Pay again anyway</button>`;
-    const b=$('pay');b.hidden=true;$('again').onclick=()=>{$('again').remove();b.hidden=false};
+    const b=$('pay');b.hidden=true;$('again').onclick=()=>{$('again').remove();b.hidden=!!$('sig').querySelector('.bad,.warn')};
   }).catch(()=>{if($('prev'))$('prev').innerHTML='<p class="warn">Could not check whether this request is already paid (explorer unavailable).</p>'});
   $('pay').onclick=async()=>{const b=$('pay');b.disabled=true;try{
     say('Waiting for your wallet…');const {w,account}=await connect(),token=tokenOf(CFG,r.symbol),need=units(CFG,r);

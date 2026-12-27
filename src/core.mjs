@@ -54,7 +54,7 @@ export function newRef() {
 export const tokenOf = (cfg, symbol) => cfg.tokens.find(t => t.symbol === symbol);
 
 // A request is everything the payer must be able to check: who, what, how much, which reference.
-export function makeRequest(cfg, { to, symbol, amount, note = '', ref = newRef() }) {
+export function makeRequest(cfg, { to, symbol, amount, note = '', ref = newRef(), sig = '' }) {
   if (!isAddress(to) || low(to) === ZERO) throw new Error('Enter a valid recipient address');
   if (/[a-f]/.test(to) && /[A-F]/.test(to.slice(2)) && to !== checksum(to)) throw new Error('The recipient address has a typo (its checksum does not match)');
   const token = tokenOf(cfg, symbol);
@@ -62,12 +62,13 @@ export function makeRequest(cfg, { to, symbol, amount, note = '', ref = newRef()
   if (!isHash(ref)) throw new Error('Invalid reference');
   note = String(note).trim();
   if (note.length > 120) throw new Error('Note is too long (120 characters at most)');
-  return { to: low(to), symbol, amount: formatUnits(parseUnits(amount, token.decimals), token.decimals), ref: low(ref), note };
+  if (sig && !/^0x[0-9a-fA-F]{130}$/.test(sig)) throw new Error('Invalid signature');
+  return { to: low(to), symbol, amount: formatUnits(parseUnits(amount, token.decimals), token.decimals), ref: low(ref), note, ...(sig ? { sig: low(sig) } : {}) };
 }
-export const requestQuery = r => new URLSearchParams({ to: r.to, token: r.symbol, amount: r.amount, ref: r.ref, ...(r.note ? { note: r.note } : {}) }).toString();
+export const requestQuery = r => new URLSearchParams({ to: r.to, token: r.symbol, amount: r.amount, ref: r.ref, ...(r.note ? { note: r.note } : {}), ...(r.sig ? { sig: r.sig } : {}) }).toString();
 export function parseRequest(cfg, query) {
   const q = new URLSearchParams(query);
-  return makeRequest(cfg, { to: q.get('to'), symbol: q.get('token'), amount: q.get('amount') || '', ref: q.get('ref'), note: q.get('note') || '' });
+  return makeRequest(cfg, { to: q.get('to'), symbol: q.get('token'), amount: q.get('amount') || '', ref: q.get('ref'), note: q.get('note') || '', sig: q.get('sig') || '' });
 }
 export const units = (cfg, r) => parseUnits(r.amount, tokenOf(cfg, r.symbol).decimals);
 
@@ -131,6 +132,30 @@ export function receiptRecord(cfg, r, tx, v, info) {
     blockTime: info ? new Date(info.time * 1000).toISOString() : null, payer: checksum(v.payer), recipient: checksum(r.to), token: token.address || null, symbol: r.symbol,
     amount: r.amount, amountUnits: units(cfg, r).toString(), reference: r.ref, note: r.note,
     verify: `eth_getTransactionReceipt(${tx}) must show a Paid log from ${cfg.contract} with these values, and eth_getBlockByNumber("finalized") must be at or above block ${v.block} with block ${v.block} having hash ${v.blockHash}.` };
+}
+
+// The text the recipient signs. It names every field the payer sees, so none can be changed afterwards.
+export const requestMessage = (cfg, r) => `PayLink payment request\nNetwork: ${cfg.name} (chain ${cfg.chainId})\nContract: ${cfg.contract}\nPay to: ${checksum(r.to)}\nAmount: ${r.amount} ${r.symbol}\nReference: ${r.ref}\nNote: ${r.note || '-'}`;
+export function messageHash(msg) {
+  const m = new TextEncoder().encode(msg), pre = new TextEncoder().encode('\x19Ethereum Signed Message:\n' + m.length), all = new Uint8Array(pre.length + m.length);
+  all.set(pre); all.set(m, pre.length);
+  return '0x' + keccak256(all);
+}
+// Who signed the request: 'recipient', 'invalid', or 'none'. Plain wallets are checked with the chain's
+// signature recovery, smart accounts with their own isValidSignature (ERC-1271).
+export async function signedBy(cfg, r, opt) {
+  if (!r.sig) return 'none';
+  const hash = messageHash(requestMessage(cfg, r)), sig = r.sig.slice(2);
+  let v = parseInt(sig.slice(128), 16); if (v < 27) v += 27;
+  if (v === 27 || v === 28) {
+    const out = await rpc(cfg, 'eth_call', [{ to: '0x' + '1'.padStart(40, '0'), data: hash + word(BigInt(v)) + sig.slice(0, 128) }, 'latest'], opt);
+    if (out && out.length === 66 && '0x' + out.slice(26) === r.to) return 'recipient';
+  }
+  if ((await rpc(cfg, 'eth_getCode', [r.to, 'latest'], opt) || '0x') === '0x') return 'invalid';
+  try {
+    const out = await rpc(cfg, 'eth_call', [{ to: r.to, data: '0x1626ba7e' + hash.slice(2) + word(64n) + word(65n) + sig.padEnd(192, '0') }, 'latest'], opt);
+    return (out || '').startsWith('0x1626ba7e') ? 'recipient' : 'invalid';
+  } catch { return 'invalid'; }
 }
 export async function allowance(cfg, token, owner, opt) {
   return BigInt(await rpc(cfg, 'eth_call', [{ to: token, data: '0x' + cfg.abi.allowance + word(owner) + word(cfg.contract) }, 'latest'], opt));

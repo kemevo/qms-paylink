@@ -9,7 +9,7 @@ Unofficial community tool. Testnet only. Not audited.
 
 ## How it works
 
-1. **Request.** The recipient fills in address, amount, token (QMS, USDC, USDT) and an optional note. The page turns this into a link. Nothing is sent on chain.
+1. **Request.** The recipient fills in address, amount, token (QMS, USDC, USDT) and an optional note. The page turns this into a link. Nothing is sent on chain. The recipient can sign the request with their wallet (a free message signature, no transaction).
 2. **Pay.** The payer opens the link, checks the details, connects a wallet and pays. `PayLink.pay` (native coin) or `PayLink.payToken` (ERC-20, after an approval) forwards the funds straight to the recipient and emits `Paid(ref, payer, recipient, token, amount)`.
 3. **Receipt.** The receipt page reads the transaction from the RPC, checks that the `Paid` event matches the request in every field, compares with the explorer, and waits for the `finalized` block to reach the payment's block. A final receipt shows the block hash and time and can be downloaded as JSON with the steps to re-check it against any node.
 
@@ -28,13 +28,15 @@ The contract holds no funds, has no owner, no fee and no upgrade path.
 npm install
 npm run compile   # contracts -> build/
 npm run build     # pages -> dist/
-npm test          # 19 unit and contract tests (starts a local anvil chain)
-npm run e2e       # 11 browser steps against a local chain, with a stand-in wallet
+npm test          # 22 unit and contract tests (starts a local anvil chain)
+npm run e2e       # 13 browser steps against a local chain, with a stand-in wallet
 ```
 
 ## Limits
 
-- A link is not signed: nothing in it proves who created it. The pay page says so, marks the note as unverified and shows addresses with their checksum. Mixed-case addresses with a wrong checksum are refused.
+- Signing a request is optional. An unsigned link proves nothing about who created it, and the pay page says so. A signed link shows that the receiving wallet set the address, amount, token, reference and note; a link whose contents no longer match its signature cannot be paid from the page. A signature does not tell the payer who owns that wallet.
+- Signatures are checked through the RPC (signature recovery for plain wallets, ERC-1271 `isValidSignature` for smart accounts). The ERC-1271 path has no test against a real smart account yet.
+- The note is marked as unverified, addresses are shown with their checksum, and mixed-case addresses with a wrong checksum are refused.
 - The RPC and the explorer are both part of the QMS testnet infrastructure, so their agreement is a consistency check, not two independent witnesses.
 - The reference in a link is not enforced on chain: a request can be paid more than once. When a request already has a matching payment, the pay page says so, links the receipt and hides the pay button behind "Pay again anyway".
 - Finding earlier payments by reference depends on the explorer. If it is down, the pay page shows no warning; receipts still work from the RPC and say "RPC only".
