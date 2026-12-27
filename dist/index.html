@@ -1,18 +1,63 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PayLink for QMS</title>
 <style>
-:root{color-scheme:light dark;--bg:#f6f7f5;--fg:#17211c;--mut:#5d6963;--line:#d5dbd7;--card:#fff;--acc:#0b6b4f;--on:#fff;--bad:#a8321f;--warn:#855800}
-@media(prefers-color-scheme:dark){:root{--bg:#111614;--fg:#e8eeea;--mut:#9aa8a1;--line:#2d3732;--card:#19201d;--acc:#5fcfa8;--on:#0c1512;--bad:#ff9583;--warn:#efc062}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:32px 16px}
-h1{font-size:28px;margin:0}h2{font-size:18px;margin:32px 0 8px}p{max-width:60ch;color:var(--mut);margin:8px 0}label{display:block;font-weight:600;margin:16px 0 4px}
-input,select,textarea{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:15px system-ui}.mono,input.mono,textarea.mono{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
-button{min-height:44px;padding:0 16px;margin:16px 8px 0 0;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:var(--on);font:600 15px system-ui;cursor:pointer}button.s{background:none;color:var(--acc)}button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:3px solid var(--acc);outline-offset:2px}a{color:var(--acc)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
- small{color:var(--mut);font-size:13px}.big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--acc);font-weight:600}.bad{color:var(--bad);font-weight:600}.warn{color:var(--warn);font-weight:600}
-details{margin:16px 0}summary{cursor:pointer;color:var(--acc);font-weight:600;min-height:44px;display:flex;align-items:center}nav{margin:8px 0 0}nav a{margin-right:16px}
-</style><main><h1>PayLink</h1><p id="tag"></p><nav><a href="#">New request</a><a href="#stats">Usage</a><a href="shop">Demo shop for developers</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
+:root{color-scheme:light dark;--bg:#f5efe3;--dot:#e4dccb;--fg:#1c1a16;--mut:#5f5a4f;--line:#1c1a16;--soft:#d9d0bd;--card:#fffdf8;--acc:#c8321a;--on:#fff;--hi:#ffc93c;--ok:#0b6e55;--bad:#b3261e;--warn:#8a5a00;--sh:#1c1a16}
+@media(prefers-color-scheme:dark){:root{--bg:#15130f;--dot:#221f19;--fg:#f5efe3;--mut:#b3aa99;--line:#f5efe3;--soft:#3a352b;--card:#1f1c16;--acc:#ff6a4d;--on:#1c1a16;--hi:#ffc93c;--ok:#5fd6b0;--bad:#ff9a8c;--warn:#ffc93c;--sh:#000}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg) radial-gradient(var(--dot) 1.5px,transparent 1.5px) 0 0/22px 22px;color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:24px 16px 64px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}
+.logo svg{width:40px;height:40px;flex:none}
+h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:0}
+.pill{font:700 12px/1 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;background:var(--hi);color:#1c1a16;border:2px solid var(--line);border-radius:999px;padding:6px 10px}
+#tag{font-size:14px}
+h2{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:32px 0 8px}
+h3{font-size:16px;margin:0}
+p{max-width:60ch;color:var(--mut);margin:8px 0}
+small{color:var(--mut);font-size:13px}
+a{color:var(--acc);font-weight:600;text-underline-offset:3px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0}
+nav a{color:var(--fg);text-decoration:none;font-size:14px;border:2px solid var(--line);border-radius:999px;padding:6px 14px;background:var(--card)}
+nav a:hover{background:var(--hi);color:#1c1a16}
+.hero{margin:32px 0 8px}
+.display{color:var(--fg);max-width:none;font-size:clamp(38px,9vw,64px);line-height:.98;font-weight:900;letter-spacing:-.04em;margin:0}
+.display em{white-space:nowrap;font-style:normal;color:var(--acc);background:linear-gradient(transparent 62%,var(--hi) 62% 92%,transparent 92%)}
+@media(prefers-color-scheme:dark){.display em{background:none}}
+.steps{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;padding:0;margin:24px 0 0}
+.steps li{background:var(--card);border:2px solid var(--line);border-radius:10px;padding:12px;font-weight:600;font-size:14px;box-shadow:4px 4px 0 var(--sh)}
+.steps b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--acc);color:var(--on);margin-right:8px;font:800 13px ui-monospace,monospace}
+label{display:block;font-weight:700;margin:16px 0 4px}
+input,select,textarea{width:100%;min-height:46px;padding:10px 12px;border:2px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:15px system-ui}
+.mono,input.mono,textarea.mono{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
+button{min-height:46px;padding:0 18px;margin:16px 10px 0 0;border:2px solid var(--line);border-radius:8px;background:var(--acc);color:var(--on);font:700 15px system-ui;cursor:pointer;box-shadow:4px 4px 0 var(--sh);transition:transform .08s,box-shadow .08s}
+button:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--sh)}
+button:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--sh)}
+button.s{background:var(--card);color:var(--fg)}
+button:disabled{opacity:.55;cursor:default;transform:none;box-shadow:4px 4px 0 var(--sh)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+.card{position:relative;background:var(--card);border:2px solid var(--line);border-radius:10px 10px 0 0;padding:20px 20px 26px;margin:20px 0 30px;box-shadow:6px 6px 0 var(--sh)}
+.card::after{content:"";position:absolute;left:-2px;right:-2px;bottom:-12px;height:12px;background:linear-gradient(135deg,var(--card) 50%,transparent 50%) 0 0/16px 12px repeat-x,linear-gradient(225deg,var(--card) 50%,transparent 50%) 0 0/16px 12px repeat-x}
+.card dl{border-top:2px dashed var(--soft);margin-top:14px;padding-top:14px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}
+dt{color:var(--mut);font:700 12px/1.9 ui-monospace,monospace;letter-spacing:.05em;text-transform:uppercase}
+dd{margin:0;overflow-wrap:anywhere}
+.big{font-size:34px;font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}.warn{color:var(--warn);font-weight:700}
+#st{margin:8px 0 24px}
+#st .big{display:inline-block;margin:8px 0 12px;padding:8px 16px;border:4px solid currentColor;border-radius:10px;letter-spacing:.01em;font-size:28px;transform:rotate(-2deg);background:var(--card)}
+#st dl{background:var(--card);border:2px solid var(--line);border-radius:10px;padding:16px;box-shadow:4px 4px 0 var(--sh)}
+#dl a{display:inline-block;margin-top:16px}
+details{margin:16px 0;border:2px dashed var(--soft);border-radius:10px;padding:0 14px 6px}
+summary{cursor:pointer;color:var(--fg);font-weight:700;min-height:46px;display:flex;align-items:center}
+pre{background:#1c1a16;color:#f5efe3;border:2px solid var(--line);border-radius:10px;padding:16px;overflow:auto;font:13px/1.55 ui-monospace,monospace;box-shadow:6px 6px 0 var(--acc)}
+code{font-family:ui-monospace,monospace;font-size:.92em}
+.shop{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:center}
+.shop p{margin:0}.shop .done{grid-column:1/-1}.shop button{margin:0}
+.emoji{font-size:30px;line-height:1}
+</style><main><header><a class="logo" href="#"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="#c8321a" stroke="currentColor" stroke-width="2.5"/><path d="M12 10h16v20l-4-3-4 3-4-3-4 3z" fill="#fffdf8" stroke="#1c1a16" stroke-width="2" stroke-linejoin="round"/><path d="M16 19l3 3 6-7" fill="none" stroke="#0b6e55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>PayLink</h1></a><span class="pill" id="net"></span></header><p id="tag"></p><nav><a href="#">New request</a><a href="shop">Demo shop for developers</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
 <script type="module">
-const CFG = {"name":"QMS Testnet","chainId":19480,"rpc":"https://rpc.testnet.qms.finance","explorer":"https://testnet.qmsscan.io","faucet":"https://faucet.testnet.qms.finance","currency":"QMS","contract":"0xc947b154660090dc9c3a14dd276883b755684990","tokens":[{"symbol":"QMS","address":null,"decimals":18},{"symbol":"USDC","address":"0xDd4D61DF875cc613E1372c78827a5F4C2741bf11","decimals":6},{"symbol":"USDT","address":"0x5D1386fC130143F92511bC2D18124D3E414ed429","decimals":6}],"demoRecipient":"0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A","abi":{"pay":"62ee873b","payToken":"5237f0bc","approve":"095ea7b3","allowance":"dd62ed3e","balanceOf":"70a08231","paidTopic":"0x060bb954af967ecb7aa08a0072a7f8fe308ceee2f5d15f4a9d4a5275a5fe79e9"}};
+const CFG = {"name":"QMS Testnet","chainId":19480,"rpc":"https://rpc.testnet.qms.finance","explorer":"https://testnet.qmsscan.io","faucet":"https://faucet.testnet.qms.finance","currency":"QMS","contract":"0xc947b154660090dc9c3a14dd276883b755684990","tokens":[{"symbol":"QMS","address":null,"decimals":18},{"symbol":"USDC","address":"0xDd4D61DF875cc613E1372c78827a5F4C2741bf11","decimals":6},{"symbol":"USDT","address":"0x5D1386fC130143F92511bC2D18124D3E414ed429","decimals":6}],"demoRecipient":"0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A","showUsage":false,"abi":{"pay":"62ee873b","payToken":"5237f0bc","approve":"095ea7b3","allowance":"dd62ed3e","balanceOf":"70a08231","paidTopic":"0x060bb954af967ecb7aa08a0072a7f8fe308ceee2f5d15f4a9d4a5275a5fe79e9"}};
 // PayLink core: payment requests as links, payments through the PayLink contract,
 // receipts that count only once the block is finalized.
 const isAddress = a => /^0x[0-9a-fA-F]{40}$/.test(a || '');
@@ -232,7 +277,7 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>({'
 const say=(t,c='')=>{$('msg').innerHTML=t?`<p class="${c}">${esc(t)}</p>`:''};
 const txLink=h=>CFG.explorer?`<a href="${CFG.explorer}/tx/${esc(h)}" target="_blank" rel="noopener" class="mono">${esc(h.slice(0,10))}…${esc(h.slice(-8))}</a>`:`<span class="mono">${esc(h)}</span>`;
 const here=()=>location.href.split('#')[0];
-$('tag').textContent=`Ask for a payment on ${CFG.name} with a link. The receipt counts only once the payment is final. Unofficial testnet tool: funds go straight from payer to recipient, nothing is held.`;
+$('net').textContent=CFG.name;$('tag').textContent=`Ask for a payment on ${CFG.name} with a link. The receipt counts only once the payment is final. Unofficial testnet tool: funds go straight from payer to recipient, nothing is held.`;
 const details=r=>`<div class="card"><div class="big">${esc(r.amount)} ${esc(r.symbol)}</div><dl><dt>To</dt><dd class="mono">${esc(checksum(r.to))}</dd>${r.note?`<dt>Note</dt><dd>${esc(r.note)}<br><small>Written by whoever made this link. Not verified.</small></dd>`:''}<dt>Reference</dt><dd class="mono">${esc(r.ref.slice(0,18))}…</dd></dl></div>`;
 
 let wallet=null;
@@ -257,7 +302,7 @@ async function mined(hash){
 }
 
 function viewCreate(){
-  $('v').innerHTML=`<h2>New payment request</h2><form id="f"><label for="to">Pay to (address)</label><input id="to" class="mono" placeholder="0x…" autocomplete="off" required>
+  $('v').innerHTML=`<section class="hero"><p class="display">Ask. Get paid. <em>Prove it.</em></p><ol class="steps"><li><b>1</b>Make a link</li><li><b>2</b>They pay from their wallet</li><li><b>3</b>The receipt turns final</li></ol></section><h2>New payment request</h2><form id="f"><label for="to">Pay to (address)</label><input id="to" class="mono" placeholder="0x…" autocomplete="off" required>
 <label for="amt">Amount</label><input id="amt" inputmode="decimal" placeholder="1.5" required><label for="tok">Token</label><select id="tok">${CFG.tokens.map(t=>`<option>${esc(t.symbol)}</option>`).join('')}</select>
 <label for="note">Note for the payer (optional)</label><input id="note" maxlength="120" placeholder="Order #7"><button>Create link</button><button type="button" class="s" id="me">Use my wallet address</button></form><div id="res"></div>`;
   $('me').onclick=async()=>{try{say('');$('to').value=(await connect()).account}catch(e){say(e.message,'bad')}};

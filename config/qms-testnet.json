@@ -23,5 +23,6 @@
       "decimals": 6
     }
   ],
-  "demoRecipient": "0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A"
+  "demoRecipient": "0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A",
+  "showUsage": false
 }

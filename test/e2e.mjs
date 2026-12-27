@@ -67,7 +67,7 @@ try {
     assert.match(await text('#st'), new RegExp(payer, 'i'));
   });
   await step('the final receipt shows the block hash and offers a download that matches the chain', async () => {
-    const hash = /0x[0-9a-f]{64}/.exec((await text('#st')).split('Block hash')[1])[0];
+    const hash = /0x[0-9a-f]{64}/.exec((await text('#st')).split(/block hash/i)[1])[0];
     const rec = JSON.parse(await p.evaluate(async () => (await fetch(document.querySelector('#dl a').href)).text()));
     const onChain = await a.rpc('eth_getBlockByNumber', ['0x' + rec.block.toString(16), false]);
     assert.equal(hash, onChain.hash); assert.equal(rec.blockHash, onChain.hash); assert.equal(rec.status, 'final'); assert.equal(rec.amount, '1.5');
