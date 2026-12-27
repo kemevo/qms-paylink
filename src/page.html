@@ -104,6 +104,12 @@ async function viewReceipt(q){
   }catch(e){$('st').innerHTML=`<p class="bad">${esc(e.message)}</p>`;timer=setTimeout(tick,8000)}};
   tick();
 }
-function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):viewCreate()}
+async function viewStats(){
+  $('v').innerHTML='<h2>Usage</h2><p>Counted in your browser from the Paid events of the PayLink contract. Anyone can repeat the count on the explorer.</p><div id="us"><p>Reading the chain…</p></div>';
+  try{const u=await fetchUsage(CFG),row=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`;
+    $('us').innerHTML=`<div class="card"><dl>${row('Payments',u.payments+(u.capped?' or more':''))}${row('Paying addresses',u.payers)}${row('Receiving addresses',u.recipients)}${row('Payments between two different addresses',u.twoSided)}${row('Addresses that paid more than once',u.repeatPayers)}${row('By token',esc(Object.entries(u.bySymbol).map(([k,v])=>v+' '+k).join(', ')||'none'))}${u.lastTime?row('Latest payment',esc(new Date(u.lastTime*1000).toISOString().replace('T',' ').slice(0,16))+' UTC'):''}</dl></div><p>An address is not a person: one person can use many addresses. These numbers include the developers' own test payments.</p><p><a href="${CFG.explorer}/address/${CFG.contract}?tab=logs" target="_blank" rel="noopener">See the events on the explorer</a></p>`;
+  }catch(e){$('us').innerHTML=`<p class="bad">Could not read the usage numbers: ${esc(e.message)}</p>`}
+}
+function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):view==='stats'&&CFG.explorer&&CFG.contract?viewStats():viewCreate()}
 addEventListener('hashchange',route);route();
 </script></html>

@@ -203,6 +203,22 @@ async function findPayments(cfg, r, opt) {
   return out;
 }
 
+// Public usage numbers, straight from the contract's Paid events. An address is not a person.
+function usageStats(cfg, logs) {
+  const paid = logs.map(l => ({ ...decodePaid(cfg, l), block: Number(l.blockNumber), time: Number(l.timeStamp || 0) })).filter(p => p.payer);
+  const count = f => new Set(paid.map(f)).size, per = {};
+  for (const p of paid) per[p.payer] = (per[p.payer] || 0) + 1;
+  const bySymbol = {};
+  for (const p of paid) { const t = cfg.tokens.find(t => low(t.address || ZERO) === low(p.token)); const k = t ? t.symbol : 'other'; bySymbol[k] = (bySymbol[k] || 0) + 1; }
+  return { payments: paid.length, payers: count(p => p.payer), recipients: count(p => p.recipient), twoSided: paid.filter(p => p.payer !== p.recipient).length,
+    repeatPayers: Object.values(per).filter(n => n > 1).length, bySymbol, lastBlock: paid.reduce((m, p) => Math.max(m, p.block), 0), lastTime: paid.reduce((m, p) => Math.max(m, p.time), 0) };
+}
+async function fetchUsage(cfg, opt) {
+  const { body } = await getJson(`${cfg.explorer}/api?module=logs&action=getLogs&fromBlock=0&toBlock=latest&address=${cfg.contract}&topic0=${cfg.abi.paidTopic}`, {}, opt);
+  const logs = Array.isArray(body.result) ? body.result : [];
+  return { ...usageStats(cfg, logs), capped: logs.length >= 1000 };
+}
+
 const SITE = null || new URL(document.currentScript.src).origin + '/';
 const LABEL = { 'awaiting finality': 'Paid, waiting for finality…', 'awaiting explorer': 'Paid, confirming…', final: 'Paid', 'sources disagree': 'Needs review' };
 

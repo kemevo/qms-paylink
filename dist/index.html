@@ -10,7 +10,7 @@ button{min-height:44px;padding:0 16px;margin:16px 8px 0 0;border:1px solid var(-
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
  small{color:var(--mut);font-size:13px}.big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--acc);font-weight:600}.bad{color:var(--bad);font-weight:600}.warn{color:var(--warn);font-weight:600}
 nav{margin:8px 0 0}nav a{margin-right:16px}
-</style><main><h1>PayLink</h1><p id="tag"></p><nav><a href="#">New request</a><a href="shop">Demo shop for developers</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
+</style><main><h1>PayLink</h1><p id="tag"></p><nav><a href="#">New request</a><a href="#stats">Usage</a><a href="shop">Demo shop for developers</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
 <script type="module">
 const CFG = {"name":"QMS Testnet","chainId":19480,"rpc":"https://rpc.testnet.qms.finance","explorer":"https://testnet.qmsscan.io","faucet":"https://faucet.testnet.qms.finance","currency":"QMS","contract":"0xc947b154660090dc9c3a14dd276883b755684990","tokens":[{"symbol":"QMS","address":null,"decimals":18},{"symbol":"USDC","address":"0xDd4D61DF875cc613E1372c78827a5F4C2741bf11","decimals":6},{"symbol":"USDT","address":"0x5D1386fC130143F92511bC2D18124D3E414ed429","decimals":6}],"demoRecipient":"0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A","abi":{"pay":"62ee873b","payToken":"5237f0bc","approve":"095ea7b3","allowance":"dd62ed3e","balanceOf":"70a08231","paidTopic":"0x060bb954af967ecb7aa08a0072a7f8fe308ceee2f5d15f4a9d4a5275a5fe79e9"}};
 // PayLink core: payment requests as links, payments through the PayLink contract,
@@ -211,6 +211,22 @@ async function findPayments(cfg, r, opt) {
   return out;
 }
 
+// Public usage numbers, straight from the contract's Paid events. An address is not a person.
+function usageStats(cfg, logs) {
+  const paid = logs.map(l => ({ ...decodePaid(cfg, l), block: Number(l.blockNumber), time: Number(l.timeStamp || 0) })).filter(p => p.payer);
+  const count = f => new Set(paid.map(f)).size, per = {};
+  for (const p of paid) per[p.payer] = (per[p.payer] || 0) + 1;
+  const bySymbol = {};
+  for (const p of paid) { const t = cfg.tokens.find(t => low(t.address || ZERO) === low(p.token)); const k = t ? t.symbol : 'other'; bySymbol[k] = (bySymbol[k] || 0) + 1; }
+  return { payments: paid.length, payers: count(p => p.payer), recipients: count(p => p.recipient), twoSided: paid.filter(p => p.payer !== p.recipient).length,
+    repeatPayers: Object.values(per).filter(n => n > 1).length, bySymbol, lastBlock: paid.reduce((m, p) => Math.max(m, p.block), 0), lastTime: paid.reduce((m, p) => Math.max(m, p.time), 0) };
+}
+async function fetchUsage(cfg, opt) {
+  const { body } = await getJson(`${cfg.explorer}/api?module=logs&action=getLogs&fromBlock=0&toBlock=latest&address=${cfg.contract}&topic0=${cfg.abi.paidTopic}`, {}, opt);
+  const logs = Array.isArray(body.result) ? body.result : [];
+  return { ...usageStats(cfg, logs), capped: logs.length >= 1000 };
+}
+
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const say=(t,c='')=>{$('msg').innerHTML=t?`<p class="${c}">${esc(t)}</p>`:''};
 const txLink=h=>CFG.explorer?`<a href="${CFG.explorer}/tx/${esc(h)}" target="_blank" rel="noopener" class="mono">${esc(h.slice(0,10))}…${esc(h.slice(-8))}</a>`:`<span class="mono">${esc(h)}</span>`;
@@ -301,6 +317,12 @@ async function viewReceipt(q){
   }catch(e){$('st').innerHTML=`<p class="bad">${esc(e.message)}</p>`;timer=setTimeout(tick,8000)}};
   tick();
 }
-function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):viewCreate()}
+async function viewStats(){
+  $('v').innerHTML='<h2>Usage</h2><p>Counted in your browser from the Paid events of the PayLink contract. Anyone can repeat the count on the explorer.</p><div id="us"><p>Reading the chain…</p></div>';
+  try{const u=await fetchUsage(CFG),row=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`;
+    $('us').innerHTML=`<div class="card"><dl>${row('Payments',u.payments+(u.capped?' or more':''))}${row('Paying addresses',u.payers)}${row('Receiving addresses',u.recipients)}${row('Payments between two different addresses',u.twoSided)}${row('Addresses that paid more than once',u.repeatPayers)}${row('By token',esc(Object.entries(u.bySymbol).map(([k,v])=>v+' '+k).join(', ')||'none'))}${u.lastTime?row('Latest payment',esc(new Date(u.lastTime*1000).toISOString().replace('T',' ').slice(0,16))+' UTC'):''}</dl></div><p>An address is not a person: one person can use many addresses. These numbers include the developers' own test payments.</p><p><a href="${CFG.explorer}/address/${CFG.contract}?tab=logs" target="_blank" rel="noopener">See the events on the explorer</a></p>`;
+  }catch(e){$('us').innerHTML=`<p class="bad">Could not read the usage numbers: ${esc(e.message)}</p>`}
+}
+function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):view==='stats'&&CFG.explorer&&CFG.contract?viewStats():viewCreate()}
 addEventListener('hashchange',route);route();
 </script></html>

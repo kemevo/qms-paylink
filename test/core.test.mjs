@@ -125,3 +125,11 @@ test('the built server library reports paid only for a final, exact payment', as
   assert.deepEqual([early.paid, early.status], [false, 'awaiting finality']);
   assert.equal((await verifyPayment({ to, token, amount: '15', ref }, fake('0x64'))).status, 'not paid');
 });
+
+import { usageStats } from '../src/core.mjs';
+test('usage numbers count addresses honestly', () => {
+  const l = (payer, to, o = {}) => ({ ...log({ topics: [TOPIC, REF, pad(payer), pad(to)] }), blockNumber: '0x10', timeStamp: '0x64', ...o });
+  const u = usageStats(cfg, [l(A, A), l(A, B), l(B, A, { blockNumber: '0x20' }), l(A, B, { address: TK }), { junk: true, topics: [] }]);
+  assert.deepEqual({ ...u, bySymbol: undefined }, { payments: 3, payers: 2, recipients: 2, twoSided: 2, repeatPayers: 1, bySymbol: undefined, lastBlock: 32, lastTime: 100 });
+  assert.deepEqual(u.bySymbol, { QMS: 3 });
+});
