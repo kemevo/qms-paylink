@@ -15,12 +15,37 @@ Unofficial community tool. Testnet only. Not audited.
 
 The contract holds no funds, has no owner, no fee and no upgrade path.
 
+## For other apps
+
+Any web page can take a payment with one script tag and one button:
+
+```html
+<script src="https://paylink.melo-node.workers.dev/paylink.js"></script>
+<button data-paylink data-to="0x…" data-amount="0.5" data-token="USDC" data-note="Sticker pack"></button>
+<script>
+  addEventListener('paylink:paid', e => showOrderConfirmed(e.detail)); // tx, block, payer, receiptUrl, request
+</script>
+```
+
+The button opens the pay page in a new tab, watches the chain and fires `paylink:update` on each change and `paylink:paid` once the payment is final. `PayLink.request`, `PayLink.check`, `PayLink.watch` and `PayLink.attach` are there for custom flows. Pass `data-ref` (32 bytes, hex) to tie the payment to an order id you stored.
+
+A server should not trust the browser. It checks the order itself:
+
+```js
+import { verifyPayment } from 'https://paylink.melo-node.workers.dev/paylink-verify.js';
+const v = await verifyPayment({ to, token: 'USDC', amount: '0.5', ref });
+if (v.paid) ship(order); // true only for an exact match in a finalized block that the explorer confirms
+```
+
+`/shop` is a pretend shop that uses exactly this. The button's lookup by reference depends on the explorer, like the pay page's.
+
 ## Files
 
 - `contracts/PayLink.sol`: the contract. `contracts/TestToken.sol`: tokens used only by tests.
 - `src/core.mjs`: request, payment and receipt logic. `src/page.html`: the app. `src/deploy.html`: one-click deployment page.
 - `config/qms-testnet.json`: network settings. `contract` holds the deployed contract address; change it and rebuild to point the pages at another deployment.
-- `dist/index.html`, `dist/deploy.html`: the built single-file pages.
+- `src/embed.js`: the button script. `src/verify.js`: the server-side check. `src/shop.html`: the demo shop.
+- `dist/`: the built files (`index.html`, `deploy.html`, `shop.html`, `paylink.js`, `paylink-verify.js`).
 
 ## Commands
 
@@ -28,7 +53,7 @@ The contract holds no funds, has no owner, no fee and no upgrade path.
 npm install
 npm run compile   # contracts -> build/
 npm run build     # pages -> dist/
-npm test          # 22 unit and contract tests (starts a local anvil chain)
+npm test          # 23 unit and contract tests (starts a local anvil chain)
 npm run e2e       # 13 browser steps against a local chain, with a stand-in wallet
 ```
 

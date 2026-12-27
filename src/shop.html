@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PayLink demo shop</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f5;--fg:#17211c;--mut:#5d6963;--line:#d5dbd7;--card:#fff;--acc:#0b6b4f;--on:#fff;--warn:#855800}
+@media(prefers-color-scheme:dark){:root{--bg:#111614;--fg:#e8eeea;--mut:#9aa8a1;--line:#2d3732;--card:#19201d;--acc:#5fcfa8;--on:#0c1512;--warn:#efc062}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:32px 16px}
+h1{font-size:28px;margin:0}h2{font-size:18px;margin:32px 0 8px}p{max-width:60ch;color:var(--mut);margin:8px 0}a{color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0;display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:center}.card h3{margin:0;font-size:16px}.card p{margin:0}.card .done{grid-column:1/-1}
+button{min-height:44px;padding:0 16px;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:var(--on);font:600 15px system-ui;cursor:pointer}button:disabled{opacity:.6;cursor:default}:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+label{display:block;font-weight:600;margin:16px 0 4px}input{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:14px ui-monospace,monospace}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;overflow:auto;font:13px/1.5 ui-monospace,monospace}.ok{color:var(--acc);font-weight:600}.warn{color:var(--warn);font-weight:600}
+</style><main><h1>PayLink demo shop</h1><p>A pretend shop that takes payment with the PayLink button on QMS Testnet. Nothing is shipped and the coins are test coins. It shows what another QMS app gets by adding one script tag.</p>
+<label for="to">Shop wallet (payments go here)</label><input id="to" autocomplete="off"><p>Put your own address here to send the test payment to yourself.</p>
+<h2>Products</h2><div id="items"></div>
+<h2>How this page does it</h2>
+<pre id="code"></pre>
+<p>On a server, the same check is one call: <code>verifyPayment({ to, token, amount, ref })</code> from <a href="paylink-verify.js">paylink-verify.js</a>. It returns <code>paid: true</code> only for a payment that matches every field and sits in a finalized block.</p>
+<p><a href="./">Back to PayLink</a></p></main>
+<script src="paylink.js"></script>
+<script>
+const ITEMS=[{name:'Sticker pack',amount:'0.5',token:'USDC'},{name:'Coffee',amount:'0.01',token:PayLink.config.currency}];
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+$('to').value=new URLSearchParams(location.search).get('to')||/*DEMO_TO*/;
+$('code').textContent='<script src="'+new URL('paylink.js',location.href).href+'"><\/script>\n\n<button data-paylink data-to="0x…" data-amount="0.5"\n        data-token="USDC" data-note="Sticker pack"></button>\n\n<script>\n  addEventListener("paylink:paid", e => {\n    // e.detail: tx, block, payer, receiptUrl, request\n    showOrderConfirmed(e.detail);\n  });\n<\/script>';
+function draw(){
+  $('items').innerHTML=ITEMS.map((it,i)=>`<div class="card"><div><h3>${esc(it.name)}</h3><p>${esc(it.amount)} ${esc(it.token)}</p></div><button id="b${i}"></button><div class="done" id="d${i}" aria-live="polite"></div></div>`).join('');
+  ITEMS.forEach((it,i)=>PayLink.attach($('b'+i),{to:$('to').value.trim(),amount:it.amount,token:it.token,note:it.name}));
+}
+$('to').onchange=draw;draw();
+addEventListener('paylink:update',e=>{const i=e.target.id.slice(1),d=e.detail;
+  $('d'+i).innerHTML=d.paid?`<span class="ok">Order confirmed.</span> Paid by <code>${esc(d.payer)}</code> in block ${d.block}. <a href="${esc(d.receiptUrl)}" target="_blank" rel="noopener">Receipt</a>`:`<span class="warn">Payment seen, waiting until it is final…</span>`});
+</script></html>

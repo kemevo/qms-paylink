@@ -110,3 +110,18 @@ test('signature check: recipient, someone else, no signature, malformed', async 
   assert.throws(() => makeRequest(cfg, { ...req, sig: '0x1234' }), /signature/);
   assert.deepEqual(parseRequest(cfg, requestQuery(signed)), signed);
 });
+
+test('the built server library reports paid only for a final, exact payment', async () => {
+  const { verifyPayment, config } = await import('../dist/paylink-verify.js');
+  const amount = '1.5', ref = REF, to = B, token = config.tokens[0].symbol;
+  const paidLog = { address: config.contract, topics: [config.abi.paidTopic, REF, pad(A), pad(B)], data: '0x' + '0'.repeat(64) + (15n * 10n ** 17n).toString(16).padStart(64, '0') };
+  const fake = fin => ({ fetchFn: async (url, o) => {
+    if (url === config.rpc) { const m = JSON.parse(o.body).method; return { ok: true, status: 200, json: async () => ({ result: m === 'eth_getTransactionReceipt' ? { status: '0x1', blockNumber: '0x64', blockHash: BH, logs: [paidLog] } : { number: fin } }) }; }
+    if (url.includes('module=logs')) return { ok: true, status: 200, json: async () => ({ result: [{ transactionHash: H }] }) };
+    return { ok: true, status: 200, json: async () => ({ status: 'ok', block_number: 100 }) };
+  } });
+  assert.equal((await verifyPayment({ to, token, amount, ref }, fake('0x64'))).paid, true);
+  const early = await verifyPayment({ to, token, amount, ref }, fake('0x63'));
+  assert.deepEqual([early.paid, early.status], [false, 'awaiting finality']);
+  assert.equal((await verifyPayment({ to, token, amount: '15', ref }, fake('0x64'))).status, 'not paid');
+});

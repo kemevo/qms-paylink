@@ -7,8 +7,21 @@
   "currency": "QMS",
   "contract": "0xc947b154660090dc9c3a14dd276883b755684990",
   "tokens": [
-    { "symbol": "QMS", "address": null, "decimals": 18 },
-    { "symbol": "USDC", "address": "0xDd4D61DF875cc613E1372c78827a5F4C2741bf11", "decimals": 6 },
-    { "symbol": "USDT", "address": "0x5D1386fC130143F92511bC2D18124D3E414ed429", "decimals": 6 }
-  ]
+    {
+      "symbol": "QMS",
+      "address": null,
+      "decimals": 18
+    },
+    {
+      "symbol": "USDC",
+      "address": "0xDd4D61DF875cc613E1372c78827a5F4C2741bf11",
+      "decimals": 6
+    },
+    {
+      "symbol": "USDT",
+      "address": "0x5D1386fC130143F92511bC2D18124D3E414ed429",
+      "decimals": 6
+    }
+  ],
+  "demoRecipient": "0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A"
 }
