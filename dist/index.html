@@ -4,12 +4,12 @@
 @media(prefers-color-scheme:dark){:root{--bg:#111614;--fg:#e8eeea;--mut:#9aa8a1;--line:#2d3732;--card:#19201d;--acc:#5fcfa8;--on:#0c1512;--bad:#ff9583;--warn:#efc062}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:32px 16px}
 h1{font-size:28px;margin:0}h2{font-size:18px;margin:32px 0 8px}p{max-width:60ch;color:var(--mut);margin:8px 0}label{display:block;font-weight:600;margin:16px 0 4px}
-input,select{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:15px system-ui}.mono,input.mono{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
+input,select,textarea{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:15px system-ui}.mono,input.mono,textarea.mono{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
 button{min-height:44px;padding:0 16px;margin:16px 8px 0 0;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:var(--on);font:600 15px system-ui;cursor:pointer}button.s{background:none;color:var(--acc)}button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}a{color:var(--acc)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
  small{color:var(--mut);font-size:13px}.big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--acc);font-weight:600}.bad{color:var(--bad);font-weight:600}.warn{color:var(--warn);font-weight:600}
-nav{margin:8px 0 0}nav a{margin-right:16px}
+details{margin:16px 0}summary{cursor:pointer;color:var(--acc);font-weight:600;min-height:44px;display:flex;align-items:center}nav{margin:8px 0 0}nav a{margin-right:16px}
 </style><main><h1>PayLink</h1><p id="tag"></p><nav><a href="#">New request</a><a href="#stats">Usage</a><a href="shop">Demo shop for developers</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
 <script type="module">
 const CFG = {"name":"QMS Testnet","chainId":19480,"rpc":"https://rpc.testnet.qms.finance","explorer":"https://testnet.qmsscan.io","faucet":"https://faucet.testnet.qms.finance","currency":"QMS","contract":"0xc947b154660090dc9c3a14dd276883b755684990","tokens":[{"symbol":"QMS","address":null,"decimals":18},{"symbol":"USDC","address":"0xDd4D61DF875cc613E1372c78827a5F4C2741bf11","decimals":6},{"symbol":"USDT","address":"0x5D1386fC130143F92511bC2D18124D3E414ed429","decimals":6}],"demoRecipient":"0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A","abi":{"pay":"62ee873b","payToken":"5237f0bc","approve":"095ea7b3","allowance":"dd62ed3e","balanceOf":"70a08231","paidTopic":"0x060bb954af967ecb7aa08a0072a7f8fe308ceee2f5d15f4a9d4a5275a5fe79e9"}};
@@ -77,7 +77,8 @@ function makeRequest(cfg, { to, symbol, amount, note = '', ref = newRef(), sig =
   if (!isHash(ref)) throw new Error('Invalid reference');
   note = String(note).trim();
   if (note.length > 120) throw new Error('Note is too long (120 characters at most)');
-  if (sig && !/^0x[0-9a-fA-F]{130}$/.test(sig)) throw new Error('Invalid signature');
+  // 65 bytes for a plain wallet; smart accounts may use longer ones (hash-based signatures run to a few kilobytes).
+  if (sig && !/^0x(?:[0-9a-fA-F]{2}){65,8192}$/.test(sig)) throw new Error('Invalid signature');
   return { to: low(to), symbol, amount: formatUnits(parseUnits(amount, token.decimals), token.decimals), ref: low(ref), note, ...(sig ? { sig: low(sig) } : {}) };
 }
 const requestQuery = r => new URLSearchParams({ to: r.to, token: r.symbol, amount: r.amount, ref: r.ref, ...(r.note ? { note: r.note } : {}), ...(r.sig ? { sig: r.sig } : {}) }).toString();
@@ -161,14 +162,14 @@ function messageHash(msg) {
 async function signedBy(cfg, r, opt) {
   if (!r.sig) return 'none';
   const hash = messageHash(requestMessage(cfg, r)), sig = r.sig.slice(2);
-  let v = parseInt(sig.slice(128), 16); if (v < 27) v += 27;
+  let v = sig.length === 130 ? parseInt(sig.slice(128), 16) : 0; if (v && v < 27) v += 27;
   if (v === 27 || v === 28) {
     const out = await rpc(cfg, 'eth_call', [{ to: '0x' + '1'.padStart(40, '0'), data: hash + word(BigInt(v)) + sig.slice(0, 128) }, 'latest'], opt);
     if (out && out.length === 66 && '0x' + out.slice(26) === r.to) return 'recipient';
   }
   if ((await rpc(cfg, 'eth_getCode', [r.to, 'latest'], opt) || '0x') === '0x') return 'invalid';
   try {
-    const out = await rpc(cfg, 'eth_call', [{ to: r.to, data: '0x1626ba7e' + hash.slice(2) + word(64n) + word(65n) + sig.padEnd(192, '0') }, 'latest'], opt);
+    const out = await rpc(cfg, 'eth_call', [{ to: r.to, data: '0x1626ba7e' + hash.slice(2) + word(64n) + word(BigInt(sig.length / 2)) + sig.padEnd(Math.ceil(sig.length / 64) * 64, '0') }, 'latest'], opt);
     return (out || '').startsWith('0x1626ba7e') ? 'recipient' : 'invalid';
   } catch { return 'invalid'; }
 }
@@ -262,8 +263,13 @@ function viewCreate(){
   $('me').onclick=async()=>{try{say('');$('to').value=(await connect()).account}catch(e){say(e.message,'bad')}};
   $('f').onsubmit=e=>{e.preventDefault();try{say('');
     const r=makeRequest(CFG,{to:$('to').value.trim(),symbol:$('tok').value,amount:$('amt').value,note:$('note').value}),url=`${here()}#pay?${requestQuery(r)}`;
-    $('res').innerHTML=`<h2>Share this link</h2>${details(r)}<input id="url" class="mono" readonly value="${esc(url)}"><button id="cp">Copy link</button><button type="button" class="s" id="sign">Sign with my wallet</button><a id="open" href="${esc(url)}">Open</a><p>Signing is optional and free. It lets the payer see that the receiving wallet made this request and that nothing in it was changed.</p>`;
-    let link=url;$('cp').onclick=async()=>{await navigator.clipboard.writeText(link);say('Link copied.','ok')};
+    $('res').innerHTML=`<h2>Share this link</h2>${details(r)}<input id="url" class="mono" readonly value="${esc(url)}"><button id="cp">Copy link</button><button type="button" class="s" id="sign">Sign with my wallet</button><a id="open" href="${esc(url)}">Open</a><p>Signing is optional and free. It lets the payer see that the receiving wallet made this request and that nothing in it was changed.</p><details id="sa"><summary>The receiving address is a smart account</summary><p>Sign this exact text with the account (for example with its "sign a message" tool), then paste the signature here. It is checked with the account's own isValidSignature (ERC-1271).</p><textarea id="satext" class="mono" rows="7" readonly></textarea><button type="button" class="s" id="sacopy">Copy text</button><label for="sasig">Signature (hex)</label><textarea id="sasig" class="mono" rows="3" placeholder="0x…"></textarea><button type="button" id="saok">Check and add signature</button></details>`;
+    let link=url;$('satext').value=requestMessage(CFG,r);$('sacopy').onclick=async()=>{await navigator.clipboard.writeText($('satext').value);say('Text copied.','ok')};
+    $('saok').onclick=async()=>{try{say('Checking the signature with the account…');const signed=makeRequest(CFG,{...r,symbol:r.symbol,sig:$('sasig').value.trim()});
+      if(await signedBy(CFG,signed)!=='recipient') throw new Error('The receiving address does not accept this signature for this request.');
+      link=`${here()}#pay?${requestQuery(signed)}`;$('url').value=link;$('open').href=link;$('sa').remove();$('sign')?.remove();say('Signed. Share the new link.','ok');
+    }catch(e){say(e.message||'Could not check the signature.','bad')}};
+    $('cp').onclick=async()=>{await navigator.clipboard.writeText(link);say('Link copied.','ok')};
     $('sign').onclick=async()=>{try{say('Waiting for your wallet…');const {w,account}=await connect();
       if(account!==r.to) throw new Error('Only the receiving wallet can sign. Your wallet is '+checksum(account)+'.');
       const msg=requestMessage(CFG,r),sig=await w.request({method:'personal_sign',params:['0x'+[...new TextEncoder().encode(msg)].map(b=>b.toString(16).padStart(2,'0')).join(''),account]});

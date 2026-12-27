@@ -32,3 +32,16 @@ contract NoReturnToken {
 
 /// Refuses the native coin.
 contract Rejecter { receive() external payable { revert(); } }
+
+/// A minimal smart account for tests: accepts coins and approves messages signed by its owner (ERC-1271).
+contract OwnedAccount {
+    address public owner;
+    function setOwner(address o) external { require(owner == address(0)); owner = o; }
+    function isValidSignature(bytes32 hash, bytes calldata sig) external view returns (bytes4) {
+        if (sig.length != 65) return 0xffffffff;
+        bytes32 r; bytes32 s; uint8 v;
+        assembly { r := calldataload(sig.offset) s := calldataload(add(sig.offset, 32)) v := byte(0, calldataload(add(sig.offset, 64))) }
+        return ecrecover(hash, v, r, s) == owner && owner != address(0) ? bytes4(0x1626ba7e) : bytes4(0xffffffff);
+    }
+    receive() external payable {}
+}

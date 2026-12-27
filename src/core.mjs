@@ -62,7 +62,8 @@ export function makeRequest(cfg, { to, symbol, amount, note = '', ref = newRef()
   if (!isHash(ref)) throw new Error('Invalid reference');
   note = String(note).trim();
   if (note.length > 120) throw new Error('Note is too long (120 characters at most)');
-  if (sig && !/^0x[0-9a-fA-F]{130}$/.test(sig)) throw new Error('Invalid signature');
+  // 65 bytes for a plain wallet; smart accounts may use longer ones (hash-based signatures run to a few kilobytes).
+  if (sig && !/^0x(?:[0-9a-fA-F]{2}){65,8192}$/.test(sig)) throw new Error('Invalid signature');
   return { to: low(to), symbol, amount: formatUnits(parseUnits(amount, token.decimals), token.decimals), ref: low(ref), note, ...(sig ? { sig: low(sig) } : {}) };
 }
 export const requestQuery = r => new URLSearchParams({ to: r.to, token: r.symbol, amount: r.amount, ref: r.ref, ...(r.note ? { note: r.note } : {}), ...(r.sig ? { sig: r.sig } : {}) }).toString();
@@ -146,14 +147,14 @@ export function messageHash(msg) {
 export async function signedBy(cfg, r, opt) {
   if (!r.sig) return 'none';
   const hash = messageHash(requestMessage(cfg, r)), sig = r.sig.slice(2);
-  let v = parseInt(sig.slice(128), 16); if (v < 27) v += 27;
+  let v = sig.length === 130 ? parseInt(sig.slice(128), 16) : 0; if (v && v < 27) v += 27;
   if (v === 27 || v === 28) {
     const out = await rpc(cfg, 'eth_call', [{ to: '0x' + '1'.padStart(40, '0'), data: hash + word(BigInt(v)) + sig.slice(0, 128) }, 'latest'], opt);
     if (out && out.length === 66 && '0x' + out.slice(26) === r.to) return 'recipient';
   }
   if ((await rpc(cfg, 'eth_getCode', [r.to, 'latest'], opt) || '0x') === '0x') return 'invalid';
   try {
-    const out = await rpc(cfg, 'eth_call', [{ to: r.to, data: '0x1626ba7e' + hash.slice(2) + word(64n) + word(65n) + sig.padEnd(192, '0') }, 'latest'], opt);
+    const out = await rpc(cfg, 'eth_call', [{ to: r.to, data: '0x1626ba7e' + hash.slice(2) + word(64n) + word(BigInt(sig.length / 2)) + sig.padEnd(Math.ceil(sig.length / 64) * 64, '0') }, 'latest'], opt);
     return (out || '').startsWith('0x1626ba7e') ? 'recipient' : 'invalid';
   } catch { return 'invalid'; }
 }

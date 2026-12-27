@@ -4,12 +4,12 @@
 @media(prefers-color-scheme:dark){:root{--bg:#111614;--fg:#e8eeea;--mut:#9aa8a1;--line:#2d3732;--card:#19201d;--acc:#5fcfa8;--on:#0c1512;--bad:#ff9583;--warn:#efc062}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:32px 16px}
 h1{font-size:28px;margin:0}h2{font-size:18px;margin:32px 0 8px}p{max-width:60ch;color:var(--mut);margin:8px 0}label{display:block;font-weight:600;margin:16px 0 4px}
-input,select{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:15px system-ui}.mono,input.mono{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
+input,select,textarea{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:15px system-ui}.mono,input.mono,textarea.mono{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
 button{min-height:44px;padding:0 16px;margin:16px 8px 0 0;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:var(--on);font:600 15px system-ui;cursor:pointer}button.s{background:none;color:var(--acc)}button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}a{color:var(--acc)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
  small{color:var(--mut);font-size:13px}.big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--acc);font-weight:600}.bad{color:var(--bad);font-weight:600}.warn{color:var(--warn);font-weight:600}
-nav{margin:8px 0 0}nav a{margin-right:16px}
+details{margin:16px 0}summary{cursor:pointer;color:var(--acc);font-weight:600;min-height:44px;display:flex;align-items:center}nav{margin:8px 0 0}nav a{margin-right:16px}
 </style><main><h1>PayLink</h1><p id="tag"></p><nav><a href="#">New request</a>/*NAV*/</nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
 <script type="module">
 const CFG = /*CONFIG*/;
@@ -49,8 +49,13 @@ function viewCreate(){
   $('me').onclick=async()=>{try{say('');$('to').value=(await connect()).account}catch(e){say(e.message,'bad')}};
   $('f').onsubmit=e=>{e.preventDefault();try{say('');
     const r=makeRequest(CFG,{to:$('to').value.trim(),symbol:$('tok').value,amount:$('amt').value,note:$('note').value}),url=`${here()}#pay?${requestQuery(r)}`;
-    $('res').innerHTML=`<h2>Share this link</h2>${details(r)}<input id="url" class="mono" readonly value="${esc(url)}"><button id="cp">Copy link</button><button type="button" class="s" id="sign">Sign with my wallet</button><a id="open" href="${esc(url)}">Open</a><p>Signing is optional and free. It lets the payer see that the receiving wallet made this request and that nothing in it was changed.</p>`;
-    let link=url;$('cp').onclick=async()=>{await navigator.clipboard.writeText(link);say('Link copied.','ok')};
+    $('res').innerHTML=`<h2>Share this link</h2>${details(r)}<input id="url" class="mono" readonly value="${esc(url)}"><button id="cp">Copy link</button><button type="button" class="s" id="sign">Sign with my wallet</button><a id="open" href="${esc(url)}">Open</a><p>Signing is optional and free. It lets the payer see that the receiving wallet made this request and that nothing in it was changed.</p><details id="sa"><summary>The receiving address is a smart account</summary><p>Sign this exact text with the account (for example with its "sign a message" tool), then paste the signature here. It is checked with the account's own isValidSignature (ERC-1271).</p><textarea id="satext" class="mono" rows="7" readonly></textarea><button type="button" class="s" id="sacopy">Copy text</button><label for="sasig">Signature (hex)</label><textarea id="sasig" class="mono" rows="3" placeholder="0x…"></textarea><button type="button" id="saok">Check and add signature</button></details>`;
+    let link=url;$('satext').value=requestMessage(CFG,r);$('sacopy').onclick=async()=>{await navigator.clipboard.writeText($('satext').value);say('Text copied.','ok')};
+    $('saok').onclick=async()=>{try{say('Checking the signature with the account…');const signed=makeRequest(CFG,{...r,symbol:r.symbol,sig:$('sasig').value.trim()});
+      if(await signedBy(CFG,signed)!=='recipient') throw new Error('The receiving address does not accept this signature for this request.');
+      link=`${here()}#pay?${requestQuery(signed)}`;$('url').value=link;$('open').href=link;$('sa').remove();$('sign')?.remove();say('Signed. Share the new link.','ok');
+    }catch(e){say(e.message||'Could not check the signature.','bad')}};
+    $('cp').onclick=async()=>{await navigator.clipboard.writeText(link);say('Link copied.','ok')};
     $('sign').onclick=async()=>{try{say('Waiting for your wallet…');const {w,account}=await connect();
       if(account!==r.to) throw new Error('Only the receiving wallet can sign. Your wallet is '+checksum(account)+'.');
       const msg=requestMessage(CFG,r),sig=await w.request({method:'personal_sign',params:['0x'+[...new TextEncoder().encode(msg)].map(b=>b.toString(16).padStart(2,'0')).join(''),account]});

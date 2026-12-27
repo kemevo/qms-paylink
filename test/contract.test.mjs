@@ -93,3 +93,25 @@ test('a request signed by a real key verifies through the chain, and any change 
     assert.equal(await signedBy({ ...cfg, chainId: 1 }, signed), 'invalid');
   } finally { a.stop(); }
 });
+
+test('a smart account can receive a payment and sign a request through ERC-1271', async () => {
+  const { makeRequest, requestMessage, signedBy } = await import('../src/core.mjs');
+  const A = build('OwnedAccount').selectors, a2 = await startAnvil(8963);
+  try {
+    const [, owner, payer2] = a2.accounts, acct = await a2.deploy('OwnedAccount'), pay = await a2.deploy('PayLink');
+    await a2.send({ from: owner, to: acct, data: call(A['setOwner(address)'], owner) });
+    const cfg = { name: 'Local', chainId: 31337, rpc: a2.url, contract: pay, tokens: [{ symbol: 'ETH', address: null, decimals: 18 }] };
+    const r = makeRequest(cfg, { to: acct, symbol: 'ETH', amount: '1', note: 'To a smart account' });
+    const sig = await a2.rpc('personal_sign', ['0x' + Buffer.from(requestMessage(cfg, r)).toString('hex'), owner]);
+    const signed = makeRequest(cfg, { ...r, sig });
+    assert.equal(await signedBy(cfg, signed), 'recipient');
+    assert.equal(await signedBy(cfg, { ...signed, amount: '2' }), 'invalid');
+    const other = await a2.rpc('personal_sign', ['0x' + Buffer.from(requestMessage(cfg, r)).toString('hex'), payer2]);
+    assert.equal(await signedBy(cfg, makeRequest(cfg, { ...r, sig: other })), 'invalid');
+    // A long (hash-based style) signature is passed through intact and judged by the account.
+    assert.equal(await signedBy(cfg, makeRequest(cfg, { ...r, sig: '0x' + 'ab'.repeat(2144) })), 'invalid');
+    const before = BigInt(await a2.rpc('eth_getBalance', [acct, 'latest']));
+    await a2.send({ from: payer2, to: pay, value: '0x' + (10n ** 18n).toString(16), data: call(PAY, r.ref, acct) });
+    assert.equal(BigInt(await a2.rpc('eth_getBalance', [acct, 'latest'])) - before, 10n ** 18n);
+  } finally { a2.stop(); }
+});

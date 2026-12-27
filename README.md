@@ -57,14 +57,14 @@ if (v.paid) ship(order); // true only for an exact match in a finalized block th
 npm install
 npm run compile   # contracts -> build/
 npm run build     # pages -> dist/
-npm test          # 24 unit and contract tests (starts a local anvil chain)
+npm test          # 25 unit and contract tests (starts a local anvil chain)
 npm run e2e       # 13 browser steps against a local chain, with a stand-in wallet
 ```
 
 ## Limits
 
 - Signing a request is optional. An unsigned link proves nothing about who created it, and the pay page says so. A signed link shows that the receiving wallet set the address, amount, token, reference and note; a link whose contents no longer match its signature cannot be paid from the page. A signature does not tell the payer who owns that wallet.
-- Signatures are checked through the RPC (signature recovery for plain wallets, ERC-1271 `isValidSignature` for smart accounts). The ERC-1271 path has no test against a real smart account yet.
+- Signatures are checked through the RPC (signature recovery for plain wallets, ERC-1271 `isValidSignature` for smart accounts). A smart account signs by pasting: the create page shows the exact text, the account signs it with its own tool, and the signature (65 bytes up to a few kilobytes) is pasted back. This is tested against a minimal ERC-1271 account on a local chain, not yet against a third-party smart account.
 - The note is marked as unverified, addresses are shown with their checksum, and mixed-case addresses with a wrong checksum are refused.
 - The RPC and the explorer are both part of the QMS testnet infrastructure, so their agreement is a consistency check, not two independent witnesses.
 - The reference in a link is not enforced on chain: a request can be paid more than once. When a request already has a matching payment, the pay page says so, links the receipt and hides the pay button behind "Pay again anyway".
