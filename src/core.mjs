@@ -6,6 +6,36 @@ const low = s => (s || '').toLowerCase();
 const word = v => (typeof v === 'bigint' ? v.toString(16) : v.replace(/^0x/, '').toLowerCase()).padStart(64, '0');
 const ZERO = '0x' + '0'.repeat(40);
 
+// Keccak-256, needed for address checksums (EIP-55). Takes bytes, returns hex without 0x.
+const M64 = (1n << 64n) - 1n, rol = (x, n) => n ? ((x << BigInt(n)) | (x >> BigInt(64 - n))) & M64 : x;
+function keccakF(s) {
+  let R = 1;
+  for (let round = 0; round < 24; round++) {
+    const C = [0, 1, 2, 3, 4].map(x => s[x] ^ s[x + 5] ^ s[x + 10] ^ s[x + 15] ^ s[x + 20]);
+    for (let x = 0; x < 5; x++) { const D = C[(x + 4) % 5] ^ rol(C[(x + 1) % 5], 1); for (let y = 0; y < 25; y += 5) s[x + y] ^= D; }
+    let x = 1, y = 0, cur = s[1];
+    for (let t = 0; t < 24; t++) { [x, y] = [y, (2 * x + 3 * y) % 5]; const next = s[x + 5 * y]; s[x + 5 * y] = rol(cur, ((t + 1) * (t + 2) / 2) % 64); cur = next; }
+    for (let y5 = 0; y5 < 25; y5 += 5) { const T = s.slice(y5, y5 + 5); for (let i = 0; i < 5; i++) s[y5 + i] = T[i] ^ (~T[(i + 1) % 5] & M64 & T[(i + 2) % 5]); }
+    for (let j = 0; j < 7; j++) { R = ((R << 1) ^ ((R >> 7) * 0x71)) % 256; if (R & 2) s[0] ^= 1n << BigInt((1 << j) - 1); }
+  }
+}
+export function keccak256(bytes) {
+  const rate = 136, padded = new Uint8Array(Math.ceil((bytes.length + 1) / rate) * rate), s = Array(25).fill(0n);
+  padded.set(bytes); padded[bytes.length] ^= 0x01; padded[padded.length - 1] ^= 0x80;
+  for (let o = 0; o < padded.length; o += rate) {
+    for (let i = 0; i < rate; i++) s[i >> 3] ^= BigInt(padded[o + i]) << BigInt(8 * (i & 7));
+    keccakF(s);
+  }
+  let out = '';
+  for (let i = 0; i < 32; i++) out += Number((s[i >> 3] >> BigInt(8 * (i & 7))) & 0xffn).toString(16).padStart(2, '0');
+  return out;
+}
+// Mixed-case form of an address: a typo in it no longer passes as a valid address.
+export function checksum(a) {
+  const h = low(a).slice(2), k = keccak256(new TextEncoder().encode(h));
+  return '0x' + [...h].map((c, i) => parseInt(k[i], 16) >= 8 ? c.toUpperCase() : c).join('');
+}
+
 export function parseUnits(s, decimals) {
   const m = new RegExp(`^(\\d+)(?:\\.(\\d{1,${decimals}}))?$`).exec(String(s).trim());
   if (!m) throw new Error(`Enter an amount with at most ${decimals} decimals`);
@@ -26,6 +56,7 @@ export const tokenOf = (cfg, symbol) => cfg.tokens.find(t => t.symbol === symbol
 // A request is everything the payer must be able to check: who, what, how much, which reference.
 export function makeRequest(cfg, { to, symbol, amount, note = '', ref = newRef() }) {
   if (!isAddress(to) || low(to) === ZERO) throw new Error('Enter a valid recipient address');
+  if (/[a-f]/.test(to) && /[A-F]/.test(to.slice(2)) && to !== checksum(to)) throw new Error('The recipient address has a typo (its checksum does not match)');
   const token = tokenOf(cfg, symbol);
   if (!token) throw new Error('Unknown token');
   if (!isHash(ref)) throw new Error('Invalid reference');
@@ -65,7 +96,7 @@ export function judge(cfg, r, receipt, finalized) {
   const hit = paid.find(p => p.ref === r.ref && p.recipient === r.to && low(p.token) === token && p.amount === amount);
   if (!hit) return { status: paid.length ? 'different request' : 'not a payment' };
   const block = Number(receipt.blockNumber);
-  return { status: block <= finalized ? 'final' : 'awaiting finality', block, payer: hit.payer, blocksLeft: Math.max(0, block - finalized) };
+  return { status: block <= finalized ? 'final' : 'awaiting finality', block, blockHash: receipt.blockHash, payer: hit.payer, blocksLeft: Math.max(0, block - finalized) };
 }
 
 async function getJson(url, init, { fetchFn = fetch, timeout = 15000, tries = 3, wait = 800 } = {}) {
@@ -83,6 +114,23 @@ export async function rpc(cfg, method, params = [], opt) {
 export async function finalizedBlock(cfg, opt) {
   const b = await rpc(cfg, 'eth_getBlockByNumber', ['finalized', false], opt);
   return b ? Number(b.number) : 0;
+}
+// The RPC must be the chain this page was built for.
+export async function checkChain(cfg, opt) {
+  if (Number(await rpc(cfg, 'eth_chainId', [], opt)) !== cfg.chainId) throw new Error('The RPC is not serving ' + cfg.name);
+}
+// Hash and time of a block as the chain reports it now, to show on a final receipt.
+export async function blockInfo(cfg, number, opt) {
+  const b = await rpc(cfg, 'eth_getBlockByNumber', ['0x' + number.toString(16), false], opt);
+  return b ? { hash: b.hash, time: Number(b.timestamp) } : null;
+}
+// A receipt the holder can keep and re-check against any node.
+export function receiptRecord(cfg, r, tx, v, info) {
+  const token = tokenOf(cfg, r.symbol);
+  return { tool: 'PayLink', network: cfg.name, chainId: cfg.chainId, contract: cfg.contract, status: v.status, transaction: tx, block: v.block, blockHash: v.blockHash,
+    blockTime: info ? new Date(info.time * 1000).toISOString() : null, payer: checksum(v.payer), recipient: checksum(r.to), token: token.address || null, symbol: r.symbol,
+    amount: r.amount, amountUnits: units(cfg, r).toString(), reference: r.ref, note: r.note,
+    verify: `eth_getTransactionReceipt(${tx}) must show a Paid log from ${cfg.contract} with these values, and eth_getBlockByNumber("finalized") must be at or above block ${v.block} with block ${v.block} having hash ${v.blockHash}.` };
 }
 export async function allowance(cfg, token, owner, opt) {
   return BigInt(await rpc(cfg, 'eth_call', [{ to: token, data: '0x' + cfg.abi.allowance + word(owner) + word(cfg.contract) }, 'latest'], opt));

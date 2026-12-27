@@ -8,7 +8,7 @@ input,select{width:100%;min-height:44px;padding:10px;border:1px solid var(--line
 button{min-height:44px;padding:0 16px;margin:16px 8px 0 0;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:var(--on);font:600 15px system-ui;cursor:pointer}button.s{background:none;color:var(--acc)}button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}a{color:var(--acc)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
-.big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--acc);font-weight:600}.bad{color:var(--bad);font-weight:600}.warn{color:var(--warn);font-weight:600}
+ small{color:var(--mut);font-size:13px}.big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--acc);font-weight:600}.bad{color:var(--bad);font-weight:600}.warn{color:var(--warn);font-weight:600}
 nav{margin:8px 0 0}nav a{margin-right:16px}
 </style><main><h1>PayLink</h1><p id="tag"></p><nav><a href="#">New request</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
 <script type="module">
@@ -20,6 +20,36 @@ const isHash = h => /^0x[0-9a-fA-F]{64}$/.test(h || '');
 const low = s => (s || '').toLowerCase();
 const word = v => (typeof v === 'bigint' ? v.toString(16) : v.replace(/^0x/, '').toLowerCase()).padStart(64, '0');
 const ZERO = '0x' + '0'.repeat(40);
+
+// Keccak-256, needed for address checksums (EIP-55). Takes bytes, returns hex without 0x.
+const M64 = (1n << 64n) - 1n, rol = (x, n) => n ? ((x << BigInt(n)) | (x >> BigInt(64 - n))) & M64 : x;
+function keccakF(s) {
+  let R = 1;
+  for (let round = 0; round < 24; round++) {
+    const C = [0, 1, 2, 3, 4].map(x => s[x] ^ s[x + 5] ^ s[x + 10] ^ s[x + 15] ^ s[x + 20]);
+    for (let x = 0; x < 5; x++) { const D = C[(x + 4) % 5] ^ rol(C[(x + 1) % 5], 1); for (let y = 0; y < 25; y += 5) s[x + y] ^= D; }
+    let x = 1, y = 0, cur = s[1];
+    for (let t = 0; t < 24; t++) { [x, y] = [y, (2 * x + 3 * y) % 5]; const next = s[x + 5 * y]; s[x + 5 * y] = rol(cur, ((t + 1) * (t + 2) / 2) % 64); cur = next; }
+    for (let y5 = 0; y5 < 25; y5 += 5) { const T = s.slice(y5, y5 + 5); for (let i = 0; i < 5; i++) s[y5 + i] = T[i] ^ (~T[(i + 1) % 5] & M64 & T[(i + 2) % 5]); }
+    for (let j = 0; j < 7; j++) { R = ((R << 1) ^ ((R >> 7) * 0x71)) % 256; if (R & 2) s[0] ^= 1n << BigInt((1 << j) - 1); }
+  }
+}
+function keccak256(bytes) {
+  const rate = 136, padded = new Uint8Array(Math.ceil((bytes.length + 1) / rate) * rate), s = Array(25).fill(0n);
+  padded.set(bytes); padded[bytes.length] ^= 0x01; padded[padded.length - 1] ^= 0x80;
+  for (let o = 0; o < padded.length; o += rate) {
+    for (let i = 0; i < rate; i++) s[i >> 3] ^= BigInt(padded[o + i]) << BigInt(8 * (i & 7));
+    keccakF(s);
+  }
+  let out = '';
+  for (let i = 0; i < 32; i++) out += Number((s[i >> 3] >> BigInt(8 * (i & 7))) & 0xffn).toString(16).padStart(2, '0');
+  return out;
+}
+// Mixed-case form of an address: a typo in it no longer passes as a valid address.
+function checksum(a) {
+  const h = low(a).slice(2), k = keccak256(new TextEncoder().encode(h));
+  return '0x' + [...h].map((c, i) => parseInt(k[i], 16) >= 8 ? c.toUpperCase() : c).join('');
+}
 
 function parseUnits(s, decimals) {
   const m = new RegExp(`^(\\d+)(?:\\.(\\d{1,${decimals}}))?$`).exec(String(s).trim());
@@ -41,6 +71,7 @@ const tokenOf = (cfg, symbol) => cfg.tokens.find(t => t.symbol === symbol);
 // A request is everything the payer must be able to check: who, what, how much, which reference.
 function makeRequest(cfg, { to, symbol, amount, note = '', ref = newRef() }) {
   if (!isAddress(to) || low(to) === ZERO) throw new Error('Enter a valid recipient address');
+  if (/[a-f]/.test(to) && /[A-F]/.test(to.slice(2)) && to !== checksum(to)) throw new Error('The recipient address has a typo (its checksum does not match)');
   const token = tokenOf(cfg, symbol);
   if (!token) throw new Error('Unknown token');
   if (!isHash(ref)) throw new Error('Invalid reference');
@@ -80,7 +111,7 @@ function judge(cfg, r, receipt, finalized) {
   const hit = paid.find(p => p.ref === r.ref && p.recipient === r.to && low(p.token) === token && p.amount === amount);
   if (!hit) return { status: paid.length ? 'different request' : 'not a payment' };
   const block = Number(receipt.blockNumber);
-  return { status: block <= finalized ? 'final' : 'awaiting finality', block, payer: hit.payer, blocksLeft: Math.max(0, block - finalized) };
+  return { status: block <= finalized ? 'final' : 'awaiting finality', block, blockHash: receipt.blockHash, payer: hit.payer, blocksLeft: Math.max(0, block - finalized) };
 }
 
 async function getJson(url, init, { fetchFn = fetch, timeout = 15000, tries = 3, wait = 800 } = {}) {
@@ -98,6 +129,23 @@ async function rpc(cfg, method, params = [], opt) {
 async function finalizedBlock(cfg, opt) {
   const b = await rpc(cfg, 'eth_getBlockByNumber', ['finalized', false], opt);
   return b ? Number(b.number) : 0;
+}
+// The RPC must be the chain this page was built for.
+async function checkChain(cfg, opt) {
+  if (Number(await rpc(cfg, 'eth_chainId', [], opt)) !== cfg.chainId) throw new Error('The RPC is not serving ' + cfg.name);
+}
+// Hash and time of a block as the chain reports it now, to show on a final receipt.
+async function blockInfo(cfg, number, opt) {
+  const b = await rpc(cfg, 'eth_getBlockByNumber', ['0x' + number.toString(16), false], opt);
+  return b ? { hash: b.hash, time: Number(b.timestamp) } : null;
+}
+// A receipt the holder can keep and re-check against any node.
+function receiptRecord(cfg, r, tx, v, info) {
+  const token = tokenOf(cfg, r.symbol);
+  return { tool: 'PayLink', network: cfg.name, chainId: cfg.chainId, contract: cfg.contract, status: v.status, transaction: tx, block: v.block, blockHash: v.blockHash,
+    blockTime: info ? new Date(info.time * 1000).toISOString() : null, payer: checksum(v.payer), recipient: checksum(r.to), token: token.address || null, symbol: r.symbol,
+    amount: r.amount, amountUnits: units(cfg, r).toString(), reference: r.ref, note: r.note,
+    verify: `eth_getTransactionReceipt(${tx}) must show a Paid log from ${cfg.contract} with these values, and eth_getBlockByNumber("finalized") must be at or above block ${v.block} with block ${v.block} having hash ${v.blockHash}.` };
 }
 async function allowance(cfg, token, owner, opt) {
   return BigInt(await rpc(cfg, 'eth_call', [{ to: token, data: '0x' + cfg.abi.allowance + word(owner) + word(cfg.contract) }, 'latest'], opt));
@@ -141,7 +189,7 @@ const say=(t,c='')=>{$('msg').innerHTML=t?`<p class="${c}">${esc(t)}</p>`:''};
 const txLink=h=>CFG.explorer?`<a href="${CFG.explorer}/tx/${esc(h)}" target="_blank" rel="noopener" class="mono">${esc(h.slice(0,10))}…${esc(h.slice(-8))}</a>`:`<span class="mono">${esc(h)}</span>`;
 const here=()=>location.href.split('#')[0];
 $('tag').textContent=`Ask for a payment on ${CFG.name} with a link. The receipt counts only once the payment is final. Unofficial testnet tool: funds go straight from payer to recipient, nothing is held.`;
-const details=r=>`<div class="card"><div class="big">${esc(r.amount)} ${esc(r.symbol)}</div><dl><dt>To</dt><dd class="mono">${esc(r.to)}</dd>${r.note?`<dt>Note</dt><dd>${esc(r.note)}</dd>`:''}<dt>Reference</dt><dd class="mono">${esc(r.ref.slice(0,18))}…</dd></dl></div>`;
+const details=r=>`<div class="card"><div class="big">${esc(r.amount)} ${esc(r.symbol)}</div><dl><dt>To</dt><dd class="mono">${esc(checksum(r.to))}</dd>${r.note?`<dt>Note</dt><dd>${esc(r.note)}<br><small>Written by whoever made this link. Not verified.</small></dd>`:''}<dt>Reference</dt><dd class="mono">${esc(r.ref.slice(0,18))}…</dd></dl></div>`;
 
 let wallet=null;
 addEventListener('eip6963:announceProvider',e=>{wallet??=e.detail.provider});
@@ -178,9 +226,13 @@ function viewCreate(){
 
 async function viewPay(q){
   let r; try{r=parseRequest(CFG,q)}catch(e){$('v').innerHTML='';return say('This payment link is not valid: '+e.message,'bad')}
-  $('v').innerHTML=`<h2>Payment request</h2>${details(r)}<p>Check the address and amount before you pay. Anyone can create a link.</p><div id="prev"></div><button id="pay">Connect wallet and pay</button>`;
+  $('v').innerHTML=`<h2>Payment request</h2>${details(r)}<p>Check the address and amount before you pay. Anyone can create a link, and nothing in it proves who sent it to you.</p><div id="prev">${CFG.explorer?'<p>Checking whether this request is already paid…</p>':''}</div><button id="pay">Connect wallet and pay</button>`;
   if(!CFG.contract){$('pay').disabled=true;return say('Payments are not open yet: the contract is not deployed.','warn')}
-  findPayments(CFG,r).then(p=>{if(p.length)$('prev').innerHTML=`<p class="warn">This request already has ${p.length} payment${p.length>1?'s':''}: ${p.map(x=>`<a href="#receipt?${esc(requestQuery(r))}&tx=${esc(x.tx)}">${esc(x.status)}</a>`).join(', ')}</p>`}).catch(()=>{});
+  const STATE={final:'paid and final','awaiting finality':'paid, waiting for finality','sources disagree':'needs review'};
+  if(CFG.explorer)findPayments(CFG,r).then(p=>{if(!$('prev'))return;if(!p.length){$('prev').innerHTML='<p>Status: not paid yet.</p>';return}
+    $('prev').innerHTML=`<p class="warn">This request is already paid. Paying again sends the money a second time.</p><p>${p.map(x=>`<a href="#receipt?${esc(requestQuery(r))}&tx=${esc(x.tx)}">Receipt (${esc(STATE[x.status]||x.status)})</a>`).join(', ')}</p><button type="button" class="s" id="again">Pay again anyway</button>`;
+    const b=$('pay');b.hidden=true;$('again').onclick=()=>{$('again').remove();b.hidden=false};
+  }).catch(()=>{if($('prev'))$('prev').innerHTML='<p class="warn">Could not check whether this request is already paid (explorer unavailable).</p>'});
   $('pay').onclick=async()=>{const b=$('pay');b.disabled=true;try{
     say('Waiting for your wallet…');const {w,account}=await connect(),token=tokenOf(CFG,r.symbol),need=units(CFG,r);
     if(await balance(CFG,token.address,account)<need) throw new Error(`Your wallet does not hold ${r.amount} ${r.symbol}.`+(CFG.faucet?` Get test funds at ${CFG.faucet}`:''));
@@ -194,14 +246,18 @@ async function viewPay(q){
 let timer=null;
 async function viewReceipt(q){
   let r;const tx=new URLSearchParams(q).get('tx'); try{r=parseRequest(CFG,q)}catch(e){$('v').innerHTML='';return say('This receipt link is not valid: '+e.message,'bad')}
-  $('v').innerHTML=`<h2>Receipt</h2><div id="st"><p>Checking the chain…</p></div>${details(r)}<button class="s" id="cp">Copy receipt link</button>`;
+  $('v').innerHTML=`<h2>Receipt</h2><div id="st"><p>Checking the chain…</p></div>${details(r)}<button class="s" id="cp">Copy receipt link</button><span id="dl"></span>`;
   $('cp').onclick=async()=>{await navigator.clipboard.writeText(location.href);say('Receipt link copied.','ok')};
   const TEXT={final:['ok','Paid and final','This payment is in a finalized block and cannot be reversed.'],'awaiting finality':['warn','Paid, not final yet',''],
     failed:['bad','Payment failed','The transaction was included but reverted. No funds moved.'],'not found':['warn','Not on chain yet','The network has not included this transaction.'],
     'different request':['bad','Not a payment for this request','The transaction paid a different amount, token, recipient or reference.'],'not a payment':['bad','Not a PayLink payment','This transaction did not go through the PayLink contract.'],
     'sources disagree':['bad','Needs review','The RPC and the explorer do not agree about this transaction. Do not treat it as paid.']};
-  const tick=async()=>{try{const v=await checkReceipt(CFG,r,tx),[c,h,d]=TEXT[v.status];
-    $('st').innerHTML=`<p class="big ${c}">${h}</p><p>${v.status==='awaiting finality'?`Waiting for ${v.blocksLeft} more block${v.blocksLeft===1?'':'s'} to finalize. This page updates by itself.`:d}</p><dl>${v.payer?`<dt>Paid by</dt><dd class="mono">${esc(v.payer)}</dd><dt>Block</dt><dd>${v.block}</dd>`:''}<dt>Transaction</dt><dd>${txLink(tx)}</dd>${v.explorer?`<dt>Checked with</dt><dd>${v.explorer==='agrees'?'RPC and explorer':'RPC only, explorer '+esc(v.explorer)}</dd>`:''}</dl>`;
+  const tick=async()=>{try{await checkChain(CFG);let v=await checkReceipt(CFG,r,tx),info=null;
+    if(v.status==='final'){info=await blockInfo(CFG,v.block);if(!info||info.hash!==v.blockHash)v={...v,status:'sources disagree'}}
+    const [c,h,d]=TEXT[v.status];
+    $('st').innerHTML=`<p class="big ${c}">${h}</p><p>${v.status==='awaiting finality'?`Waiting for ${v.blocksLeft} more block${v.blocksLeft===1?'':'s'} to finalize. This page updates by itself.`:d}</p><dl>${v.payer?`<dt>Paid by</dt><dd class="mono">${esc(checksum(v.payer))}</dd><dt>Block</dt><dd>${v.block}${info&&v.status==='final'?` (finalized), ${esc(new Date(info.time*1000).toISOString().replace('T',' ').slice(0,19))} UTC`:''}</dd><dt>Block hash</dt><dd class="mono">${esc(v.blockHash)}</dd>`:''}<dt>Transaction</dt><dd>${txLink(tx)}</dd>${v.explorer?`<dt>Checked with</dt><dd>${v.explorer==='agrees'?'RPC and explorer':'RPC only, explorer '+esc(v.explorer)}</dd>`:''}</dl>`;
+    if(v.status==='final'&&$('dl')){const u=URL.createObjectURL(new Blob([JSON.stringify(receiptRecord(CFG,r,tx,v,info),null,2)],{type:'application/json'}));
+      $('dl').innerHTML=`<a href="${u}" download="paylink-receipt-${esc(tx.slice(2,10))}.json">Download receipt (JSON)</a>`}
     if(v.status==='awaiting finality'||v.status==='not found') timer=setTimeout(tick,4000);
   }catch(e){$('st').innerHTML=`<p class="bad">${esc(e.message)}</p>`;timer=setTimeout(tick,8000)}};
   tick();

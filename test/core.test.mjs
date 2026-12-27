@@ -8,7 +8,8 @@ const cfg = { rpc: 'rpc', explorer: 'https://ex', contract: C, tokens: [{ symbol
 const pad = a => '0x' + a.slice(2).padStart(64, '0');
 const log = (o = {}) => ({ address: C, topics: [TOPIC, REF, pad(A), pad(B)], data: '0x' + '0'.repeat(64) + (15n * 10n ** 17n).toString(16).padStart(64, '0'), ...o });
 const req = makeRequest(cfg, { to: B, symbol: 'QMS', amount: '1.5', ref: REF, note: 'Order #7 & more' });
-const rc = (o = {}) => ({ status: '0x1', blockNumber: '0x64', logs: [log()], ...o });
+const BH = '0x' + '78'.repeat(32);
+const rc = (o = {}) => ({ status: '0x1', blockNumber: '0x64', blockHash: BH, logs: [log()], ...o });
 
 test('amounts respect token decimals', () => {
   assert.equal(parseUnits('1.5', 6), 1500000n); assert.equal(formatUnits(1500000n, 6), '1.5');
@@ -36,7 +37,7 @@ test('token payment approves only when the allowance is short', () => {
 });
 test('receipt verdicts', () => {
   assert.equal(judge(cfg, req, rc(), 100).status, 'final');
-  assert.deepEqual(judge(cfg, req, rc(), 98), { status: 'awaiting finality', block: 100, payer: A, blocksLeft: 2 });
+  assert.deepEqual(judge(cfg, req, rc(), 98), { status: 'awaiting finality', block: 100, blockHash: BH, payer: A, blocksLeft: 2 });
   assert.equal(judge(cfg, req, null, 100).status, 'not found');
   assert.equal(judge(cfg, req, rc({ status: '0x0' }), 100).status, 'failed');
   assert.equal(judge(cfg, req, rc({ logs: [] }), 100).status, 'not a payment');
@@ -67,4 +68,25 @@ test('payments are found by reference and each is confirmed', async () => {
   assert.equal(p.length, 1); assert.equal(p[0].tx, H); assert.equal(p[0].status, 'final');
   assert.deepEqual(await findPayments(cfg, req, net({ logs: [] })), []);
   assert.deepEqual(await findPayments(cfg, req, net({ logs: 'junk' })), []);
+});
+
+import { keccak256, checksum, receiptRecord } from '../src/core.mjs';
+test('keccak and address checksums match the published vectors', () => {
+  const enc = s => new TextEncoder().encode(s);
+  assert.equal(keccak256(enc('')), 'c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470');
+  assert.equal('0x' + keccak256(enc('Paid(bytes32,address,address,address,uint256)')), '0x060bb954af967ecb7aa08a0072a7f8fe308ceee2f5d15f4a9d4a5275a5fe79e9');
+  assert.equal(keccak256(enc('a'.repeat(300))).length, 64);
+  for (const a of ['0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed', '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359', '0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB', '0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb'])
+    assert.equal(checksum(a.toLowerCase()), a);
+});
+test('a mistyped mixed-case address is refused, lower case and correct checksum pass', () => {
+  const good = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed', base = { symbol: cfg.tokens[0].symbol, amount: '1' };
+  assert.equal(makeRequest(cfg, { ...base, to: good }).to, good.toLowerCase());
+  assert.equal(makeRequest(cfg, { ...base, to: good.toLowerCase() }).to, good.toLowerCase());
+  assert.throws(() => makeRequest(cfg, { ...base, to: good.replace('5aA', '5Aa') }), /typo/);
+});
+test('the downloadable receipt carries what is needed to re-check it', () => {
+  const rec = receiptRecord(cfg, req, H, { status: 'final', block: 100, blockHash: '0x' + 'e'.repeat(64), payer: '0x' + 'a'.repeat(40) }, { time: 1800000000 });
+  assert.equal(rec.reference, req.ref); assert.equal(rec.block, 100); assert.equal(rec.chainId, cfg.chainId); assert.equal(rec.blockTime, '2027-01-15T08:00:00.000Z');
+  assert.match(rec.verify, /finalized/);
 });

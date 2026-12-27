@@ -66,6 +66,16 @@ try {
     await p.waitForFunction(() => document.querySelector('#st')?.innerText.includes('Paid and final'), null, { timeout: 15000 });
     assert.match(await text('#st'), new RegExp(payer, 'i'));
   });
+  await step('the final receipt shows the block hash and offers a download that matches the chain', async () => {
+    const hash = /0x[0-9a-f]{64}/.exec((await text('#st')).split('Block hash')[1])[0];
+    const rec = JSON.parse(await p.evaluate(async () => (await fetch(document.querySelector('#dl a').href)).text()));
+    const onChain = await a.rpc('eth_getBlockByNumber', ['0x' + rec.block.toString(16), false]);
+    assert.equal(hash, onChain.hash); assert.equal(rec.blockHash, onChain.hash); assert.equal(rec.status, 'final'); assert.equal(rec.amount, '1.5');
+    assert.equal(rec.payer.toLowerCase(), payer.toLowerCase()); assert.notEqual(rec.payer, rec.payer.toLowerCase(), 'addresses carry a checksum');
+  });
+  await step('the note is marked as unverified', async () => {
+    await p.goto(link); await p.reload(); assert.match(await text('#v'), /Not verified/);
+  });
   await step('a receipt link with a changed amount is refused', async () => {
     await p.goto(receipt.replace('amount=1.5', 'amount=150')); await p.reload();
     await p.waitForFunction(() => document.querySelector('#st')?.innerText.includes('Not a payment for this request'));

@@ -11,7 +11,7 @@ Unofficial community tool. Testnet only. Not audited.
 
 1. **Request.** The recipient fills in address, amount, token (QMS, USDC, USDT) and an optional note. The page turns this into a link. Nothing is sent on chain.
 2. **Pay.** The payer opens the link, checks the details, connects a wallet and pays. `PayLink.pay` (native coin) or `PayLink.payToken` (ERC-20, after an approval) forwards the funds straight to the recipient and emits `Paid(ref, payer, recipient, token, amount)`.
-3. **Receipt.** The receipt page reads the transaction from the RPC, checks that the `Paid` event matches the request in every field, compares with the explorer, and waits for the `finalized` block to reach the payment's block.
+3. **Receipt.** The receipt page reads the transaction from the RPC, checks that the `Paid` event matches the request in every field, compares with the explorer, and waits for the `finalized` block to reach the payment's block. A final receipt shows the block hash and time and can be downloaded as JSON with the steps to re-check it against any node.
 
 The contract holds no funds, has no owner, no fee and no upgrade path.
 
@@ -28,13 +28,15 @@ The contract holds no funds, has no owner, no fee and no upgrade path.
 npm install
 npm run compile   # contracts -> build/
 npm run build     # pages -> dist/
-npm test          # 16 unit and contract tests (starts a local anvil chain)
-npm run e2e       # 9 browser steps against a local chain, with a stand-in wallet
+npm test          # 19 unit and contract tests (starts a local anvil chain)
+npm run e2e       # 11 browser steps against a local chain, with a stand-in wallet
 ```
 
 ## Limits
 
-- The reference in a link is not enforced on chain: a request can be paid more than once. The pay page warns when a request already has payments.
+- A link is not signed: nothing in it proves who created it. The pay page says so, marks the note as unverified and shows addresses with their checksum. Mixed-case addresses with a wrong checksum are refused.
+- The RPC and the explorer are both part of the QMS testnet infrastructure, so their agreement is a consistency check, not two independent witnesses.
+- The reference in a link is not enforced on chain: a request can be paid more than once. When a request already has a matching payment, the pay page says so, links the receipt and hides the pay button behind "Pay again anyway".
 - Finding earlier payments by reference depends on the explorer. If it is down, the pay page shows no warning; receipts still work from the RPC and say "RPC only".
 - Wallet extensions do not connect to pages opened from disk, so the pages must be served from a web address.
 
