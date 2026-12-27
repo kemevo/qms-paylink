@@ -70,7 +70,7 @@ async function viewPay(q){
     else if(w==='invalid'){$('pay').hidden=true;$('sig').innerHTML='<p class="bad">The signature on this link does not match its contents. The link was changed or forged. Do not pay.</p>'}
     else $('sig').innerHTML='<p>Not signed: nothing shows that the receiving wallet made this request.</p>';
   }).catch(()=>{if($('sig')){$('sig').innerHTML='<p class="warn">Could not check the signature on this link. Reload to try again.</p>'}});
-  const STATE={final:'paid and final','awaiting finality':'paid, waiting for finality','sources disagree':'needs review'};
+  const STATE={final:'paid and final','awaiting finality':'paid, waiting for finality','awaiting explorer':'paid, second check pending','sources disagree':'needs review'};
   if(CFG.explorer)findPayments(CFG,r).then(p=>{if(!$('prev'))return;if(!p.length){$('prev').innerHTML='<p>Status: not paid yet.</p>';return}
     $('prev').innerHTML=`<p class="warn">This request is already paid. Paying again sends the money a second time.</p><p>${p.map(x=>`<a href="#receipt?${esc(requestQuery(r))}&tx=${esc(x.tx)}">Receipt (${esc(STATE[x.status]||x.status)})</a>`).join(', ')}</p><button type="button" class="s" id="again">Pay again anyway</button>`;
     const b=$('pay');b.hidden=true;$('again').onclick=()=>{$('again').remove();b.hidden=!!$('sig').querySelector('.bad,.warn')};
@@ -90,17 +90,17 @@ async function viewReceipt(q){
   let r;const tx=new URLSearchParams(q).get('tx'); try{r=parseRequest(CFG,q)}catch(e){$('v').innerHTML='';return say('This receipt link is not valid: '+e.message,'bad')}
   $('v').innerHTML=`<h2>Receipt</h2><div id="st"><p>Checking the chain…</p></div>${details(r)}<button class="s" id="cp">Copy receipt link</button><span id="dl"></span>`;
   $('cp').onclick=async()=>{await navigator.clipboard.writeText(location.href);say('Receipt link copied.','ok')};
-  const TEXT={final:['ok','Paid and final','This payment is in a finalized block and cannot be reversed.'],'awaiting finality':['warn','Paid, not final yet',''],
+  const TEXT={final:['ok','Paid and final','This payment is in a finalized block and cannot be reversed.'],'awaiting finality':['warn','Paid, not final yet',''],'awaiting explorer':['warn','Paid, second check pending','The RPC reports this payment as final. The explorer has not listed it yet, which is normal for a short while. This page updates by itself.'],
     failed:['bad','Payment failed','The transaction was included but reverted. No funds moved.'],'not found':['warn','Not on chain yet','The network has not included this transaction.'],
     'different request':['bad','Not a payment for this request','The transaction paid a different amount, token, recipient or reference.'],'not a payment':['bad','Not a PayLink payment','This transaction did not go through the PayLink contract.'],
     'sources disagree':['bad','Needs review','The RPC and the explorer do not agree about this transaction. Do not treat it as paid.']};
   const tick=async()=>{try{await checkChain(CFG);let v=await checkReceipt(CFG,r,tx),info=null;
     if(v.status==='final'){info=await blockInfo(CFG,v.block);if(!info||info.hash!==v.blockHash)v={...v,status:'sources disagree'}}
     const [c,h,d]=TEXT[v.status];
-    $('st').innerHTML=`<p class="big ${c}">${h}</p><p>${v.status==='awaiting finality'?`Waiting for ${v.blocksLeft} more block${v.blocksLeft===1?'':'s'} to finalize. This page updates by itself.`:d}</p><dl>${v.payer?`<dt>Paid by</dt><dd class="mono">${esc(checksum(v.payer))}</dd><dt>Block</dt><dd>${v.block}${info&&v.status==='final'?` (finalized), ${esc(new Date(info.time*1000).toISOString().replace('T',' ').slice(0,19))} UTC`:''}</dd><dt>Block hash</dt><dd class="mono">${esc(v.blockHash)}</dd>`:''}<dt>Transaction</dt><dd>${txLink(tx)}</dd>${v.explorer?`<dt>Checked with</dt><dd>${v.explorer==='agrees'?'RPC and explorer':'RPC only, explorer '+esc(v.explorer)}</dd>`:''}</dl>`;
+    $('st').innerHTML=`<p class="big ${c}">${h}</p><p>${v.status==='awaiting finality'?`Waiting for ${v.blocksLeft} more block${v.blocksLeft===1?'':'s'} to finalize. This page updates by itself.`:d}</p><dl>${v.payer?`<dt>Paid by</dt><dd class="mono">${esc(checksum(v.payer))}</dd><dt>Block</dt><dd>${v.block}${info&&v.status==='final'?` (finalized), ${esc(new Date(info.time*1000).toISOString().replace('T',' ').slice(0,19))} UTC`:''}</dd><dt>Block hash</dt><dd class="mono">${esc(v.blockHash)}</dd>`:''}<dt>Transaction</dt><dd>${txLink(tx)}</dd>${v.explorer?`<dt>Checked with</dt><dd>${v.explorer==='agrees'?'RPC and explorer':v.explorer==='behind'?'RPC so far, explorer still catching up':'RPC only, explorer '+esc(v.explorer)}</dd>`:''}</dl>`;
     if(v.status==='final'&&$('dl')){const u=URL.createObjectURL(new Blob([JSON.stringify(receiptRecord(CFG,r,tx,v,info),null,2)],{type:'application/json'}));
       $('dl').innerHTML=`<a href="${u}" download="paylink-receipt-${esc(tx.slice(2,10))}.json">Download receipt (JSON)</a>`}
-    if(v.status==='awaiting finality'||v.status==='not found') timer=setTimeout(tick,4000);
+    if(['awaiting finality','awaiting explorer','not found'].includes(v.status)) timer=setTimeout(tick,4000); else if(v.status==='sources disagree') timer=setTimeout(tick,15000);
   }catch(e){$('st').innerHTML=`<p class="bad">${esc(e.message)}</p>`;timer=setTimeout(tick,8000)}};
   tick();
 }

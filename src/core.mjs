@@ -164,12 +164,13 @@ export async function balance(cfg, token, owner, opt) {
   return BigInt(token ? await rpc(cfg, 'eth_call', [{ to: token, data: '0x' + cfg.abi.balanceOf + word(owner) }, 'latest'], opt) : await rpc(cfg, 'eth_getBalance', [owner, 'latest'], opt));
 }
 
-// Second opinion from the explorer. 'agrees', 'disagrees', or 'unavailable' (never treated as agreement).
+// Second opinion from the explorer: 'agrees', 'disagrees', 'behind' (it has not indexed the transaction yet,
+// which is normal for a few seconds after a payment) or 'unavailable'. Only 'agrees' counts as agreement.
 export async function explorerView(cfg, tx, block, opt) {
   if (!cfg.explorer) return 'unavailable';
   try {
     const g = await getJson(`${cfg.explorer}/api/v2/transactions/${tx}`, {}, opt);
-    if (g.status === 404) return 'disagrees';
+    if (g.status === 404 || g.body.status == null || g.body.block_number == null) return 'behind';
     return g.body.status === 'ok' && g.body.block_number === block ? 'agrees' : 'disagrees';
   } catch { return 'unavailable'; }
 }
@@ -180,6 +181,7 @@ export async function checkReceipt(cfg, r, tx, opt) {
   const v = judge(cfg, r, receipt, fin);
   if (v.status !== 'final' && v.status !== 'awaiting finality') return v;
   const explorer = await explorerView(cfg, tx, v.block, opt);
+  if (explorer === 'behind') return { ...v, status: v.status === 'final' ? 'awaiting explorer' : v.status, explorer };
   return explorer === 'disagrees' ? { ...v, status: 'sources disagree', explorer } : { ...v, explorer };
 }
 

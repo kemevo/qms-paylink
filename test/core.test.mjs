@@ -57,7 +57,10 @@ const net = ({ ex = { status: 'ok', block_number: 100 }, exDown = false, fin = '
 } });
 test('the explorer can veto but its silence is not agreement', async () => {
   assert.deepEqual([(await checkReceipt(cfg, req, H, net())).status, (await checkReceipt(cfg, req, H, net())).explorer], ['final', 'agrees']);
-  assert.equal((await checkReceipt(cfg, req, H, net({ ex: null }))).status, 'sources disagree');
+  const late = await checkReceipt(cfg, req, H, net({ ex: null }));
+  assert.deepEqual([late.status, late.explorer], ['awaiting explorer', 'behind'], 'an explorer that has not indexed the payment yet is waited for, not treated as a conflict');
+  assert.equal((await checkReceipt(cfg, req, H, net({ ex: { status: null, block_number: null } }))).status, 'awaiting explorer');
+  assert.equal((await checkReceipt(cfg, req, H, net({ ex: { status: 'error', block_number: 100 } }))).status, 'sources disagree');
   assert.equal((await checkReceipt(cfg, req, H, net({ ex: { status: 'ok', block_number: 99 } }))).status, 'sources disagree');
   const down = await checkReceipt(cfg, req, H, net({ exDown: true }));
   assert.deepEqual([down.status, down.explorer], ['final', 'unavailable']);
