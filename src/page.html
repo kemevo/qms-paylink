@@ -1,0 +1,89 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PayLink for QMS</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f5;--fg:#17211c;--mut:#5d6963;--line:#d5dbd7;--card:#fff;--acc:#0b6b4f;--on:#fff;--bad:#a8321f;--warn:#855800}
+@media(prefers-color-scheme:dark){:root{--bg:#111614;--fg:#e8eeea;--mut:#9aa8a1;--line:#2d3732;--card:#19201d;--acc:#5fcfa8;--on:#0c1512;--bad:#ff9583;--warn:#efc062}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:32px 16px}
+h1{font-size:28px;margin:0}h2{font-size:18px;margin:32px 0 8px}p{max-width:60ch;color:var(--mut);margin:8px 0}label{display:block;font-weight:600;margin:16px 0 4px}
+input,select{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font:15px system-ui}.mono,input.mono{font-family:ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
+button{min-height:44px;padding:0 16px;margin:16px 8px 0 0;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:var(--on);font:600 15px system-ui;cursor:pointer}button.s{background:none;color:var(--acc)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}a{color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
+.big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--acc);font-weight:600}.bad{color:var(--bad);font-weight:600}.warn{color:var(--warn);font-weight:600}
+nav{margin:8px 0 0}nav a{margin-right:16px}
+</style><main><h1>PayLink</h1><p id="tag"></p><nav><a href="#">New request</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
+<script type="module">
+const CFG = /*CONFIG*/;
+/*CORE*/
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const say=(t,c='')=>{$('msg').innerHTML=t?`<p class="${c}">${esc(t)}</p>`:''};
+const txLink=h=>CFG.explorer?`<a href="${CFG.explorer}/tx/${esc(h)}" target="_blank" rel="noopener" class="mono">${esc(h.slice(0,10))}…${esc(h.slice(-8))}</a>`:`<span class="mono">${esc(h)}</span>`;
+const here=()=>location.href.split('#')[0];
+$('tag').textContent=`Ask for a payment on ${CFG.name} with a link. The receipt counts only once the payment is final. Unofficial testnet tool: funds go straight from payer to recipient, nothing is held.`;
+const details=r=>`<div class="card"><div class="big">${esc(r.amount)} ${esc(r.symbol)}</div><dl><dt>To</dt><dd class="mono">${esc(r.to)}</dd>${r.note?`<dt>Note</dt><dd>${esc(r.note)}</dd>`:''}<dt>Reference</dt><dd class="mono">${esc(r.ref.slice(0,18))}…</dd></dl></div>`;
+
+let wallet=null;
+addEventListener('eip6963:announceProvider',e=>{wallet??=e.detail.provider});
+dispatchEvent(new Event('eip6963:requestProvider'));
+const provider=()=>wallet||window.ethereum;
+async function connect(){
+  const w=provider(); if(!w) throw new Error('No wallet found. Install a wallet such as MetaMask or Rabby, then reload.');
+  const [account]=await w.request({method:'eth_requestAccounts'});
+  const want='0x'+CFG.chainId.toString(16);
+  if(Number(await w.request({method:'eth_chainId'}))!==CFG.chainId){
+    try{await w.request({method:'wallet_switchEthereumChain',params:[{chainId:want}]})}
+    catch(e){ if(e.code!==4902) throw e;
+      await w.request({method:'wallet_addEthereumChain',params:[{chainId:want,chainName:CFG.name,rpcUrls:[CFG.rpc],nativeCurrency:{name:CFG.currency,symbol:CFG.currency,decimals:18},blockExplorerUrls:CFG.explorer?[CFG.explorer]:[]}]})}
+    if(Number(await w.request({method:'eth_chainId'}))!==CFG.chainId) throw new Error(`Switch your wallet to ${CFG.name} and try again.`);
+  }
+  return {w,account:account.toLowerCase()};
+}
+async function mined(hash){
+  for(let i=0;i<90;i++){const r=await rpc(CFG,'eth_getTransactionReceipt',[hash]).catch(()=>null); if(r){ if(r.status!=='0x1') throw new Error('The transaction failed on chain.'); return r} await new Promise(f=>setTimeout(f,2000))}
+  throw new Error('Still waiting for the transaction. Check your wallet, then reload this page.');
+}
+
+function viewCreate(){
+  $('v').innerHTML=`<h2>New payment request</h2><form id="f"><label for="to">Pay to (address)</label><input id="to" class="mono" placeholder="0x…" autocomplete="off" required>
+<label for="amt">Amount</label><input id="amt" inputmode="decimal" placeholder="1.5" required><label for="tok">Token</label><select id="tok">${CFG.tokens.map(t=>`<option>${esc(t.symbol)}</option>`).join('')}</select>
+<label for="note">Note for the payer (optional)</label><input id="note" maxlength="120" placeholder="Order #7"><button>Create link</button><button type="button" class="s" id="me">Use my wallet address</button></form><div id="res"></div>`;
+  $('me').onclick=async()=>{try{say('');$('to').value=(await connect()).account}catch(e){say(e.message,'bad')}};
+  $('f').onsubmit=e=>{e.preventDefault();try{say('');
+    const r=makeRequest(CFG,{to:$('to').value.trim(),symbol:$('tok').value,amount:$('amt').value,note:$('note').value}),url=`${here()}#pay?${requestQuery(r)}`;
+    $('res').innerHTML=`<h2>Share this link</h2>${details(r)}<input id="url" class="mono" readonly value="${esc(url)}"><button id="cp">Copy link</button><a href="${esc(url)}">Open</a>`;
+    $('cp').onclick=async()=>{await navigator.clipboard.writeText(url);say('Link copied.','ok')};
+  }catch(e){say(e.message,'bad')}};
+}
+
+async function viewPay(q){
+  let r; try{r=parseRequest(CFG,q)}catch(e){$('v').innerHTML='';return say('This payment link is not valid: '+e.message,'bad')}
+  $('v').innerHTML=`<h2>Payment request</h2>${details(r)}<p>Check the address and amount before you pay. Anyone can create a link.</p><div id="prev"></div><button id="pay">Connect wallet and pay</button>`;
+  if(!CFG.contract){$('pay').disabled=true;return say('Payments are not open yet: the contract is not deployed.','warn')}
+  findPayments(CFG,r).then(p=>{if(p.length)$('prev').innerHTML=`<p class="warn">This request already has ${p.length} payment${p.length>1?'s':''}: ${p.map(x=>`<a href="#receipt?${esc(requestQuery(r))}&tx=${esc(x.tx)}">${esc(x.status)}</a>`).join(', ')}</p>`}).catch(()=>{});
+  $('pay').onclick=async()=>{const b=$('pay');b.disabled=true;try{
+    say('Waiting for your wallet…');const {w,account}=await connect(),token=tokenOf(CFG,r.symbol),need=units(CFG,r);
+    if(await balance(CFG,token.address,account)<need) throw new Error(`Your wallet does not hold ${r.amount} ${r.symbol}.`+(CFG.faucet?` Get test funds at ${CFG.faucet}`:''));
+    const txs=payTxs(CFG,r,account,token.address?await allowance(CFG,token.address,account):0n);let hash;
+    for(const [i,t] of txs.entries()){say(`Step ${i+1} of ${txs.length}: confirm the ${t.kind==='approve'?'approval':'payment'} in your wallet…`);
+      const {kind,...tx}=t;hash=await w.request({method:'eth_sendTransaction',params:[tx]});say(`Step ${i+1} of ${txs.length}: waiting for the network…`);await mined(hash)}
+    say('');location.hash=`#receipt?${requestQuery(r)}&tx=${hash}`;
+  }catch(e){say(e.code===4001?'You cancelled the request in your wallet.':(e.message||'Payment failed.'),'bad');b.disabled=false}};
+}
+
+let timer=null;
+async function viewReceipt(q){
+  let r;const tx=new URLSearchParams(q).get('tx'); try{r=parseRequest(CFG,q)}catch(e){$('v').innerHTML='';return say('This receipt link is not valid: '+e.message,'bad')}
+  $('v').innerHTML=`<h2>Receipt</h2><div id="st"><p>Checking the chain…</p></div>${details(r)}<button class="s" id="cp">Copy receipt link</button>`;
+  $('cp').onclick=async()=>{await navigator.clipboard.writeText(location.href);say('Receipt link copied.','ok')};
+  const TEXT={final:['ok','Paid and final','This payment is in a finalized block and cannot be reversed.'],'awaiting finality':['warn','Paid, not final yet',''],
+    failed:['bad','Payment failed','The transaction was included but reverted. No funds moved.'],'not found':['warn','Not on chain yet','The network has not included this transaction.'],
+    'different request':['bad','Not a payment for this request','The transaction paid a different amount, token, recipient or reference.'],'not a payment':['bad','Not a PayLink payment','This transaction did not go through the PayLink contract.'],
+    'sources disagree':['bad','Needs review','The RPC and the explorer do not agree about this transaction. Do not treat it as paid.']};
+  const tick=async()=>{try{const v=await checkReceipt(CFG,r,tx),[c,h,d]=TEXT[v.status];
+    $('st').innerHTML=`<p class="big ${c}">${h}</p><p>${v.status==='awaiting finality'?`Waiting for ${v.blocksLeft} more block${v.blocksLeft===1?'':'s'} to finalize. This page updates by itself.`:d}</p><dl>${v.payer?`<dt>Paid by</dt><dd class="mono">${esc(v.payer)}</dd><dt>Block</dt><dd>${v.block}</dd>`:''}<dt>Transaction</dt><dd>${txLink(tx)}</dd>${v.explorer?`<dt>Checked with</dt><dd>${v.explorer==='agrees'?'RPC and explorer':'RPC only, explorer '+esc(v.explorer)}</dd>`:''}</dl>`;
+    if(v.status==='awaiting finality'||v.status==='not found') timer=setTimeout(tick,4000);
+  }catch(e){$('st').innerHTML=`<p class="bad">${esc(e.message)}</p>`;timer=setTimeout(tick,8000)}};
+  tick();
+}
+function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):viewCreate()}
+addEventListener('hashchange',route);route();
+</script></html>

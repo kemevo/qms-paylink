@@ -1,0 +1,114 @@
+{
+ "abi": [
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    },
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "name": "allowance",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "s",
+     "type": "address"
+    },
+    {
+     "internalType": "uint256",
+     "name": "v",
+     "type": "uint256"
+    }
+   ],
+   "name": "approve",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "name": "balanceOf",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "to",
+     "type": "address"
+    },
+    {
+     "internalType": "uint256",
+     "name": "v",
+     "type": "uint256"
+    }
+   ],
+   "name": "mint",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "f",
+     "type": "address"
+    },
+    {
+     "internalType": "address",
+     "name": "t",
+     "type": "address"
+    },
+    {
+     "internalType": "uint256",
+     "name": "v",
+     "type": "uint256"
+    }
+   ],
+   "name": "transferFrom",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  }
+ ],
+ "bytecode": "0x6080604052348015600f57600080fd5b506103318061001f6000396000f3fe608060405234801561001057600080fd5b50600436106100575760003560e01c8063095ea7b31461005c57806323b872dd1461009657806340c10f19146100a957806370a08231146100bc578063dd62ed3e146100ee575b600080fd5b61009461006a3660046101fd565b3360009081526001602090815260408083206001600160a01b039590951683529390529190912055565b005b6100946100a4366004610227565b610119565b6100946100b73660046101fd565b6101b0565b6100dc6100ca366004610264565b60006020819052908152604090205481565b60405190815260200160405180910390f35b6100dc6100fc366004610286565b600160209081526000928352604080842090915290825290205481565b6001600160a01b03831660009081526001602090815260408083203384529091528120805483929061014c9084906102cf565b90915550506001600160a01b038316600090815260208190526040812080548392906101799084906102cf565b90915550506001600160a01b038216600090815260208190526040812080548392906101a69084906102e8565b9091555050505050565b6001600160a01b038216600090815260208190526040812080548392906101d89084906102e8565b90915550505050565b80356001600160a01b03811681146101f857600080fd5b919050565b6000806040838503121561021057600080fd5b610219836101e1565b946020939093013593505050565b60008060006060848603121561023c57600080fd5b610245846101e1565b9250610253602085016101e1565b929592945050506040919091013590565b60006020828403121561027657600080fd5b61027f826101e1565b9392505050565b6000806040838503121561029957600080fd5b6102a2836101e1565b91506102b0602084016101e1565b90509250929050565b634e487b7160e01b600052601160045260246000fd5b818103818111156102e2576102e26102b9565b92915050565b808201808211156102e2576102e26102b956fea26469706673582212207ea79fc1022dad6ab1470f2aa27acaa859b399f463d3b8725d321fea139b727264736f6c63430008270033",
+ "selectors": {
+  "allowance(address,address)": "dd62ed3e",
+  "approve(address,uint256)": "095ea7b3",
+  "balanceOf(address)": "70a08231",
+  "mint(address,uint256)": "40c10f19",
+  "transferFrom(address,address,uint256)": "23b872dd"
+ }
+}

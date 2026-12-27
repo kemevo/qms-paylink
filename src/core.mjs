@@ -1,0 +1,122 @@
+// PayLink core: payment requests as links, payments through the PayLink contract,
+// receipts that count only once the block is finalized.
+export const isAddress = a => /^0x[0-9a-fA-F]{40}$/.test(a || '');
+export const isHash = h => /^0x[0-9a-fA-F]{64}$/.test(h || '');
+const low = s => (s || '').toLowerCase();
+const word = v => (typeof v === 'bigint' ? v.toString(16) : v.replace(/^0x/, '').toLowerCase()).padStart(64, '0');
+const ZERO = '0x' + '0'.repeat(40);
+
+export function parseUnits(s, decimals) {
+  const m = new RegExp(`^(\\d+)(?:\\.(\\d{1,${decimals}}))?$`).exec(String(s).trim());
+  if (!m) throw new Error(`Enter an amount with at most ${decimals} decimals`);
+  const v = BigInt(m[1]) * 10n ** BigInt(decimals) + BigInt((m[2] || '').padEnd(decimals, '0') || '0');
+  if (v === 0n) throw new Error('Amount must be more than zero');
+  return v;
+}
+export function formatUnits(v, decimals) {
+  const d = 10n ** BigInt(decimals), f = (v % d).toString().padStart(decimals, '0').replace(/0+$/, '');
+  return (v / d).toString() + (f ? '.' + f : '');
+}
+export function newRef() {
+  const b = new Uint8Array(32); crypto.getRandomValues(b);
+  return '0x' + [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+export const tokenOf = (cfg, symbol) => cfg.tokens.find(t => t.symbol === symbol);
+
+// A request is everything the payer must be able to check: who, what, how much, which reference.
+export function makeRequest(cfg, { to, symbol, amount, note = '', ref = newRef() }) {
+  if (!isAddress(to) || low(to) === ZERO) throw new Error('Enter a valid recipient address');
+  const token = tokenOf(cfg, symbol);
+  if (!token) throw new Error('Unknown token');
+  if (!isHash(ref)) throw new Error('Invalid reference');
+  note = String(note).trim();
+  if (note.length > 120) throw new Error('Note is too long (120 characters at most)');
+  return { to: low(to), symbol, amount: formatUnits(parseUnits(amount, token.decimals), token.decimals), ref: low(ref), note };
+}
+export const requestQuery = r => new URLSearchParams({ to: r.to, token: r.symbol, amount: r.amount, ref: r.ref, ...(r.note ? { note: r.note } : {}) }).toString();
+export function parseRequest(cfg, query) {
+  const q = new URLSearchParams(query);
+  return makeRequest(cfg, { to: q.get('to'), symbol: q.get('token'), amount: q.get('amount') || '', ref: q.get('ref'), note: q.get('note') || '' });
+}
+export const units = (cfg, r) => parseUnits(r.amount, tokenOf(cfg, r.symbol).decimals);
+
+// Transactions the payer's wallet must send, in order.
+export function payTxs(cfg, r, payer, allowance = 0n) {
+  const token = tokenOf(cfg, r.symbol), amount = units(cfg, r), txs = [];
+  if (!token.address) return [{ kind: 'pay', from: payer, to: cfg.contract, value: '0x' + amount.toString(16), data: '0x' + cfg.abi.pay + word(r.ref) + word(r.to) }];
+  if (allowance < amount) txs.push({ kind: 'approve', from: payer, to: token.address, data: '0x' + cfg.abi.approve + word(cfg.contract) + word(amount) });
+  txs.push({ kind: 'pay', from: payer, to: cfg.contract, data: '0x' + cfg.abi.payToken + word(r.ref) + word(r.to) + word(token.address) + word(amount) });
+  return txs;
+}
+
+export function decodePaid(cfg, log) {
+  if (low(log.address) !== low(cfg.contract) || log.topics?.[0] !== cfg.abi.paidTopic || log.topics.length !== 4 || log.removed) return null;
+  const d = log.data.replace(/^0x/, '');
+  if (d.length !== 128) return null;
+  return { ref: log.topics[1], payer: '0x' + log.topics[2].slice(26), recipient: '0x' + log.topics[3].slice(26), token: '0x' + d.slice(24, 64), amount: BigInt('0x' + d.slice(64)) };
+}
+
+// Does this transaction receipt settle this request, and is it final?
+export function judge(cfg, r, receipt, finalized) {
+  if (!receipt) return { status: 'not found' };
+  if (receipt.status !== '0x1') return { status: 'failed' };
+  const token = low(tokenOf(cfg, r.symbol).address || ZERO), amount = units(cfg, r);
+  const paid = receipt.logs.map(l => decodePaid(cfg, l)).filter(Boolean);
+  const hit = paid.find(p => p.ref === r.ref && p.recipient === r.to && low(p.token) === token && p.amount === amount);
+  if (!hit) return { status: paid.length ? 'different request' : 'not a payment' };
+  const block = Number(receipt.blockNumber);
+  return { status: block <= finalized ? 'final' : 'awaiting finality', block, payer: hit.payer, blocksLeft: Math.max(0, block - finalized) };
+}
+
+async function getJson(url, init, { fetchFn = fetch, timeout = 15000, tries = 3, wait = 800 } = {}) {
+  const r = await fetchFn(url, { ...init, signal: AbortSignal.timeout(timeout) });
+  if (r.status === 429 && tries > 0) { await new Promise(f => setTimeout(f, wait)); return getJson(url, init, { fetchFn, timeout, tries: tries - 1, wait: wait * 2 }); }
+  const j = await r.json().catch(() => null);
+  if (!r.ok && r.status !== 404 || j === null) throw new Error(r.status === 429 ? 'Rate limited, try again shortly' : `Network error (HTTP ${r.status})`);
+  return { status: r.status, body: j };
+}
+export async function rpc(cfg, method, params = [], opt) {
+  const { body } = await getJson(cfg.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }, opt);
+  if (body.error) throw new Error(body.error.message || 'RPC error');
+  return body.result;
+}
+export async function finalizedBlock(cfg, opt) {
+  const b = await rpc(cfg, 'eth_getBlockByNumber', ['finalized', false], opt);
+  return b ? Number(b.number) : 0;
+}
+export async function allowance(cfg, token, owner, opt) {
+  return BigInt(await rpc(cfg, 'eth_call', [{ to: token, data: '0x' + cfg.abi.allowance + word(owner) + word(cfg.contract) }, 'latest'], opt));
+}
+export async function balance(cfg, token, owner, opt) {
+  return BigInt(token ? await rpc(cfg, 'eth_call', [{ to: token, data: '0x' + cfg.abi.balanceOf + word(owner) }, 'latest'], opt) : await rpc(cfg, 'eth_getBalance', [owner, 'latest'], opt));
+}
+
+// Second opinion from the explorer. 'agrees', 'disagrees', or 'unavailable' (never treated as agreement).
+export async function explorerView(cfg, tx, block, opt) {
+  if (!cfg.explorer) return 'unavailable';
+  try {
+    const g = await getJson(`${cfg.explorer}/api/v2/transactions/${tx}`, {}, opt);
+    if (g.status === 404) return 'disagrees';
+    return g.body.status === 'ok' && g.body.block_number === block ? 'agrees' : 'disagrees';
+  } catch { return 'unavailable'; }
+}
+
+export async function checkReceipt(cfg, r, tx, opt) {
+  if (!isHash(tx)) throw new Error('Invalid transaction hash');
+  const [receipt, fin] = await Promise.all([rpc(cfg, 'eth_getTransactionReceipt', [tx], opt), finalizedBlock(cfg, opt)]);
+  const v = judge(cfg, r, receipt, fin);
+  if (v.status !== 'final' && v.status !== 'awaiting finality') return v;
+  const explorer = await explorerView(cfg, tx, v.block, opt);
+  return explorer === 'disagrees' ? { ...v, status: 'sources disagree', explorer } : { ...v, explorer };
+}
+
+// All payments made against a reference. The explorer lists them, the RPC confirms each one.
+export async function findPayments(cfg, r, opt) {
+  if (!cfg.explorer) return [];
+  const u = `${cfg.explorer}/api?module=logs&action=getLogs&fromBlock=0&toBlock=latest&address=${cfg.contract}&topic0=${cfg.abi.paidTopic}&topic1=${r.ref}&topic0_1_opr=and`;
+  const { body } = await getJson(u, {}, opt);
+  const txs = [...new Set((Array.isArray(body.result) ? body.result : []).map(l => l.transactionHash).filter(isHash))].slice(0, 20);
+  const out = [];
+  for (const tx of txs) { const v = await checkReceipt(cfg, r, tx, opt); if (v.payer) out.push({ tx, ...v }); }
+  return out;
+}

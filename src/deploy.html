@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deploy PayLink</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:auto;padding:32px 16px}button{min-height:44px;padding:0 16px;font:600 15px system-ui;cursor:pointer}code{overflow-wrap:anywhere}</style>
+<h1>Deploy PayLink</h1><p id="net"></p><p>One transaction from your wallet creates the contract. It has no owner, so the deploying wallet gets no special rights. You need a little test coin for gas.</p>
+<button id="go">Connect wallet and deploy</button><p id="out" aria-live="polite"></p>
+<script type="module">
+const CFG = /*CONFIG*/, BYTECODE = "/*BYTECODE*/";
+const out = t => { document.getElementById('out').textContent = t; };
+document.getElementById('net').textContent = `Network: ${CFG.name} (chain ${CFG.chainId}).`;
+document.getElementById('go').onclick = async () => {
+  try {
+    const w = window.ethereum; if (!w) throw new Error('No wallet found.');
+    const [from] = await w.request({ method: 'eth_requestAccounts' });
+    if (Number(await w.request({ method: 'eth_chainId' })) !== CFG.chainId) throw new Error(`Switch your wallet to ${CFG.name} first.`);
+    out('Confirm the deployment in your wallet…');
+    const hash = await w.request({ method: 'eth_sendTransaction', params: [{ from, data: BYTECODE }] });
+    out('Waiting for the network…');
+    for (let i = 0; i < 90; i++) {
+      const r = await w.request({ method: 'eth_getTransactionReceipt', params: [hash] });
+      if (r) { if (r.status !== '0x1') throw new Error('Deployment failed.'); return out(`Deployed. Contract address: ${r.contractAddress} (transaction ${hash})`); }
+      await new Promise(f => setTimeout(f, 2000));
+    }
+    throw new Error(`Still pending. Transaction: ${hash}`);
+  } catch (e) { out(e.code === 4001 ? 'Cancelled in the wallet.' : e.message); }
+};
+</script></html>

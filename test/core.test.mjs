@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseUnits, formatUnits, makeRequest, requestQuery, parseRequest, payTxs, decodePaid, judge, checkReceipt, findPayments } from '../src/core.mjs';
+const A = '0x' + 'a'.repeat(40), B = '0x' + 'b'.repeat(40), C = '0x' + 'c'.repeat(40), TK = '0x' + 'd'.repeat(40);
+const REF = '0x' + '12'.repeat(32), H = '0x' + '34'.repeat(32), TOPIC = '0x' + '56'.repeat(32);
+const cfg = { rpc: 'rpc', explorer: 'https://ex', contract: C, tokens: [{ symbol: 'QMS', address: null, decimals: 18 }, { symbol: 'USDC', address: TK, decimals: 6 }],
+  abi: { pay: '62ee873b', payToken: '5237f0bc', approve: '095ea7b3', allowance: 'dd62ed3e', balanceOf: '70a08231', paidTopic: TOPIC } };
+const pad = a => '0x' + a.slice(2).padStart(64, '0');
+const log = (o = {}) => ({ address: C, topics: [TOPIC, REF, pad(A), pad(B)], data: '0x' + '0'.repeat(64) + (15n * 10n ** 17n).toString(16).padStart(64, '0'), ...o });
+const req = makeRequest(cfg, { to: B, symbol: 'QMS', amount: '1.5', ref: REF, note: 'Order #7 & more' });
+const rc = (o = {}) => ({ status: '0x1', blockNumber: '0x64', logs: [log()], ...o });
+
+test('amounts respect token decimals', () => {
+  assert.equal(parseUnits('1.5', 6), 1500000n); assert.equal(formatUnits(1500000n, 6), '1.5');
+  assert.throws(() => parseUnits('1.1234567', 6)); assert.throws(() => parseUnits('0', 6)); assert.throws(() => parseUnits('1e3', 18)); assert.throws(() => parseUnits('-1', 18));
+});
+test('a request survives the link round trip unchanged', () => {
+  assert.deepEqual(parseRequest(cfg, requestQuery(req)), req);
+});
+test('bad links are refused', () => {
+  const q = o => new URLSearchParams({ to: B, token: 'QMS', amount: '1', ref: REF, ...o }).toString();
+  for (const bad of [{ to: '0x12' }, { to: '0x' + '0'.repeat(40) }, { token: 'FAKE' }, { amount: 'abc' }, { ref: '0x12' }, { note: 'x'.repeat(121) }])
+    assert.throws(() => parseRequest(cfg, q(bad)), JSON.stringify(bad));
+});
+test('native payment is one transaction carrying the exact value', () => {
+  const [t, ...rest] = payTxs(cfg, req, A);
+  assert.equal(rest.length, 0); assert.equal(t.to, C); assert.equal(BigInt(t.value), 15n * 10n ** 17n);
+  assert.equal(t.data, '0x62ee873b' + REF.slice(2) + B.slice(2).padStart(64, '0'));
+});
+test('token payment approves only when the allowance is short', () => {
+  const r = makeRequest(cfg, { to: B, symbol: 'USDC', amount: '2', ref: REF });
+  assert.deepEqual(payTxs(cfg, r, A, 0n).map(t => t.kind), ['approve', 'pay']);
+  assert.deepEqual(payTxs(cfg, r, A, 2000000n).map(t => t.kind), ['pay']);
+  const [ap, pay] = payTxs(cfg, r, A, 0n);
+  assert.equal(ap.to, TK); assert.ok(ap.data.endsWith((2000000n).toString(16).padStart(64, '0'))); assert.equal(pay.value, undefined);
+});
+test('receipt verdicts', () => {
+  assert.equal(judge(cfg, req, rc(), 100).status, 'final');
+  assert.deepEqual(judge(cfg, req, rc(), 98), { status: 'awaiting finality', block: 100, payer: A, blocksLeft: 2 });
+  assert.equal(judge(cfg, req, null, 100).status, 'not found');
+  assert.equal(judge(cfg, req, rc({ status: '0x0' }), 100).status, 'failed');
+  assert.equal(judge(cfg, req, rc({ logs: [] }), 100).status, 'not a payment');
+});
+test('a payment with any field changed does not settle the request', () => {
+  const other = [{ topics: [TOPIC, '0x' + '99'.repeat(32), pad(A), pad(B)] }, { topics: [TOPIC, REF, pad(A), pad(A)] },
+    { data: '0x' + '0'.repeat(64) + (1n).toString(16).padStart(64, '0') }, { data: '0x' + TK.slice(2).padStart(64, '0') + (15n * 10n ** 17n).toString(16).padStart(64, '0') }];
+  for (const o of other) assert.equal(judge(cfg, req, rc({ logs: [log(o)] }), 100).status, 'different request');
+  assert.equal(judge(cfg, req, rc({ logs: [log({ address: A })] }), 100).status, 'not a payment', 'a look-alike contract is ignored');
+  assert.equal(decodePaid(cfg, log({ removed: true })), null);
+});
+const net = ({ ex = { status: 'ok', block_number: 100 }, exDown = false, fin = '0x64', logs = [{ transactionHash: H }] } = {}) => ({ fetchFn: async (url, o) => {
+  if (url === 'rpc') { const m = JSON.parse(o.body).method; return { ok: true, status: 200, json: async () => ({ result: m === 'eth_getTransactionReceipt' ? rc() : { number: fin } }) }; }
+  if (url.includes('module=logs')) return { ok: true, status: 200, json: async () => ({ result: logs }) };
+  if (exDown) return { ok: false, status: 500, json: async () => null };
+  return { ok: !!ex, status: ex ? 200 : 404, json: async () => ex || {} };
+} });
+test('the explorer can veto but its silence is not agreement', async () => {
+  assert.deepEqual([(await checkReceipt(cfg, req, H, net())).status, (await checkReceipt(cfg, req, H, net())).explorer], ['final', 'agrees']);
+  assert.equal((await checkReceipt(cfg, req, H, net({ ex: null }))).status, 'sources disagree');
+  assert.equal((await checkReceipt(cfg, req, H, net({ ex: { status: 'ok', block_number: 99 } }))).status, 'sources disagree');
+  const down = await checkReceipt(cfg, req, H, net({ exDown: true }));
+  assert.deepEqual([down.status, down.explorer], ['final', 'unavailable']);
+  assert.equal((await checkReceipt(cfg, req, H, net({ fin: '0x63' }))).status, 'awaiting finality');
+});
+test('payments are found by reference and each is confirmed', async () => {
+  const p = await findPayments(cfg, req, net());
+  assert.equal(p.length, 1); assert.equal(p[0].tx, H); assert.equal(p[0].status, 'final');
+  assert.deepEqual(await findPayments(cfg, req, net({ logs: [] })), []);
+  assert.deepEqual(await findPayments(cfg, req, net({ logs: 'junk' })), []);
+});

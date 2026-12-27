@@ -1,0 +1,47 @@
+# PayLink for QMS
+
+Ask for a payment on QMS Testnet with a link. The payer pays from their wallet through a small contract, and both sides get a receipt page that says "Paid and final" only when the payment's block is finalized and the RPC and the explorer agree.
+
+Unofficial community tool. Testnet only. Not audited.
+
+- App: https://paylink.melo-node.workers.dev
+- Contract on QMS Testnet (chain 19480): [`0xc947b154660090dc9c3a14dd276883b755684990`](https://testnet.qmsscan.io/address/0xc947b154660090dc9c3a14dd276883b755684990), source verified on QMSScan (solc 0.8.39, optimizer 200 runs, EVM version paris).
+
+## How it works
+
+1. **Request.** The recipient fills in address, amount, token (QMS, USDC, USDT) and an optional note. The page turns this into a link. Nothing is sent on chain.
+2. **Pay.** The payer opens the link, checks the details, connects a wallet and pays. `PayLink.pay` (native coin) or `PayLink.payToken` (ERC-20, after an approval) forwards the funds straight to the recipient and emits `Paid(ref, payer, recipient, token, amount)`.
+3. **Receipt.** The receipt page reads the transaction from the RPC, checks that the `Paid` event matches the request in every field, compares with the explorer, and waits for the `finalized` block to reach the payment's block.
+
+The contract holds no funds, has no owner, no fee and no upgrade path.
+
+## Files
+
+- `contracts/PayLink.sol`: the contract. `contracts/TestToken.sol`: tokens used only by tests.
+- `src/core.mjs`: request, payment and receipt logic. `src/page.html`: the app. `src/deploy.html`: one-click deployment page.
+- `config/qms-testnet.json`: network settings. `contract` holds the deployed contract address; change it and rebuild to point the pages at another deployment.
+- `dist/index.html`, `dist/deploy.html`: the built single-file pages.
+
+## Commands
+
+```sh
+npm install
+npm run compile   # contracts -> build/
+npm run build     # pages -> dist/
+npm test          # 16 unit and contract tests (starts a local anvil chain)
+npm run e2e       # 9 browser steps against a local chain, with a stand-in wallet
+```
+
+## Limits
+
+- The reference in a link is not enforced on chain: a request can be paid more than once. The pay page warns when a request already has payments.
+- Finding earlier payments by reference depends on the explorer. If it is down, the pay page shows no warning; receipts still work from the RPC and say "RPC only".
+- Wallet extensions do not connect to pages opened from disk, so the pages must be served from a web address.
+
+## Hosting
+
+The app runs as a Cloudflare Worker: static assets from `dist/` plus `src/worker.mjs`, which adds security headers (a strict Content-Security-Policy that allows connections only to the QMS RPC and explorer). If the pages were built without a contract address, the Worker fills it in from its `CONTRACT` variable. Any static host works too. Deployment page: `/deploy`.
+
+## License
+
+MIT
