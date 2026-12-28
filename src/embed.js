@@ -18,7 +18,7 @@ function request(o) {
 async function check(r) {
   const rank = ['final', 'awaiting explorer', 'awaiting finality', 'sources disagree'], all = await findPayments(CFG, r);
   all.sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status));
-  return all[0] ? { ...all[0], paid: all[0].status === 'final', receiptUrl: `${SITE}#receipt?${requestQuery(r)}&tx=${all[0].tx}` } : null;
+  return all[0] ? { ...all[0], payer: checksum(all[0].payer), paid: all[0].status === 'final', receiptUrl: `${SITE}#receipt?${requestQuery(r)}&tx=${all[0].tx}` } : null;
 }
 // Poll until the payment is final. Returns a function that stops the polling.
 function watch(r, onUpdate, { every = 5000 } = {}) {

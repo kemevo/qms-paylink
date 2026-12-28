@@ -220,6 +220,28 @@ async function fetchUsage(cfg, opt) {
   return { ...usageStats(cfg, logs), capped: logs.length >= 1000 };
 }
 
+// Payments an address made and received, newest first, each with what a receipt link needs.
+function historyRows(cfg, address, logs) {
+  const me = low(address), seen = new Set(), rows = [];
+  for (const l of logs) {
+    const p = decodePaid(cfg, l), key = l.transactionHash + ':' + l.logIndex;
+    if (!p || seen.has(key) || (p.payer !== me && p.recipient !== me)) continue;
+    seen.add(key);
+    const t = cfg.tokens.find(t => low(t.address || ZERO) === low(p.token));
+    if (!t) continue; // a token this page does not list cannot be shown as an amount
+    rows.push({ tx: l.transactionHash, block: Number(l.blockNumber), time: Number(l.timeStamp || 0), direction: p.payer === me ? (p.recipient === me ? 'self' : 'paid') : 'received',
+      other: p.payer === me ? p.recipient : p.payer, request: { to: p.recipient, symbol: t.symbol, amount: formatUnits(p.amount, t.decimals), ref: p.ref, note: '' } });
+  }
+  return rows.sort((a, b) => b.block - a.block);
+}
+async function fetchHistory(cfg, address, opt) {
+  if (!isAddress(address)) throw new Error('Enter a valid address');
+  const base = `${cfg.explorer}/api?module=logs&action=getLogs&fromBlock=0&toBlock=latest&address=${cfg.contract}&topic0=${cfg.abi.paidTopic}`, who = '0x' + word(address);
+  const [a, b] = await Promise.all([getJson(`${base}&topic2=${who}&topic0_2_opr=and`, {}, opt), getJson(`${base}&topic3=${who}&topic0_3_opr=and`, {}, opt)]);
+  const list = x => Array.isArray(x.body.result) ? x.body.result : [];
+  return historyRows(cfg, address, [...list(a), ...list(b)]);
+}
+
 const SITE = null || new URL(document.currentScript.src).origin + '/';
 const LABEL = { 'awaiting finality': 'Paid, waiting for finality…', 'awaiting explorer': 'Paid, confirming…', final: 'Paid', 'sources disagree': 'Needs review' };
 
@@ -232,7 +254,7 @@ function request(o) {
 async function check(r) {
   const rank = ['final', 'awaiting explorer', 'awaiting finality', 'sources disagree'], all = await findPayments(CFG, r);
   all.sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status));
-  return all[0] ? { ...all[0], paid: all[0].status === 'final', receiptUrl: `${SITE}#receipt?${requestQuery(r)}&tx=${all[0].tx}` } : null;
+  return all[0] ? { ...all[0], payer: checksum(all[0].payer), paid: all[0].status === 'final', receiptUrl: `${SITE}#receipt?${requestQuery(r)}&tx=${all[0].tx}` } : null;
 }
 // Poll until the payment is final. Returns a function that stops the polling.
 function watch(r, onUpdate, { every = 5000 } = {}) {

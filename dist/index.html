@@ -55,7 +55,7 @@ code{font-family:ui-monospace,monospace;font-size:.92em}
 .shop{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:center}
 .shop p{margin:0}.shop .done{grid-column:1/-1}.shop button{margin:0}
 .emoji{font-size:30px;line-height:1}
-</style><main><header><a class="logo" href="#"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="#c8321a" stroke="currentColor" stroke-width="2.5"/><path d="M12 10h16v20l-4-3-4 3-4-3-4 3z" fill="#fffdf8" stroke="#1c1a16" stroke-width="2" stroke-linejoin="round"/><path d="M16 19l3 3 6-7" fill="none" stroke="#0b6e55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>PayLink</h1></a><span class="pill" id="net"></span></header><p id="tag"></p><nav><a href="#">New request</a><a href="shop">Demo shop for developers</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
+</style><main><header><a class="logo" href="#"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="#c8321a" stroke="currentColor" stroke-width="2.5"/><path d="M12 10h16v20l-4-3-4 3-4-3-4 3z" fill="#fffdf8" stroke="#1c1a16" stroke-width="2" stroke-linejoin="round"/><path d="M16 19l3 3 6-7" fill="none" stroke="#0b6e55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>PayLink</h1></a><span class="pill" id="net"></span></header><p id="tag"></p><nav><a href="#">New request</a><a href="#history">My payments</a><a href="shop">Demo shop for developers</a></nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
 <script type="module">
 const CFG = {"name":"QMS Testnet","chainId":19480,"rpc":"https://rpc.testnet.qms.finance","explorer":"https://testnet.qmsscan.io","faucet":"https://faucet.testnet.qms.finance","currency":"QMS","contract":"0xc947b154660090dc9c3a14dd276883b755684990","tokens":[{"symbol":"QMS","address":null,"decimals":18},{"symbol":"USDC","address":"0xDd4D61DF875cc613E1372c78827a5F4C2741bf11","decimals":6},{"symbol":"USDT","address":"0x5D1386fC130143F92511bC2D18124D3E414ed429","decimals":6}],"demoRecipient":"0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A","showUsage":false,"abi":{"pay":"62ee873b","payToken":"5237f0bc","approve":"095ea7b3","allowance":"dd62ed3e","balanceOf":"70a08231","paidTopic":"0x060bb954af967ecb7aa08a0072a7f8fe308ceee2f5d15f4a9d4a5275a5fe79e9"}};
 // PayLink core: payment requests as links, payments through the PayLink contract,
@@ -273,6 +273,28 @@ async function fetchUsage(cfg, opt) {
   return { ...usageStats(cfg, logs), capped: logs.length >= 1000 };
 }
 
+// Payments an address made and received, newest first, each with what a receipt link needs.
+function historyRows(cfg, address, logs) {
+  const me = low(address), seen = new Set(), rows = [];
+  for (const l of logs) {
+    const p = decodePaid(cfg, l), key = l.transactionHash + ':' + l.logIndex;
+    if (!p || seen.has(key) || (p.payer !== me && p.recipient !== me)) continue;
+    seen.add(key);
+    const t = cfg.tokens.find(t => low(t.address || ZERO) === low(p.token));
+    if (!t) continue; // a token this page does not list cannot be shown as an amount
+    rows.push({ tx: l.transactionHash, block: Number(l.blockNumber), time: Number(l.timeStamp || 0), direction: p.payer === me ? (p.recipient === me ? 'self' : 'paid') : 'received',
+      other: p.payer === me ? p.recipient : p.payer, request: { to: p.recipient, symbol: t.symbol, amount: formatUnits(p.amount, t.decimals), ref: p.ref, note: '' } });
+  }
+  return rows.sort((a, b) => b.block - a.block);
+}
+async function fetchHistory(cfg, address, opt) {
+  if (!isAddress(address)) throw new Error('Enter a valid address');
+  const base = `${cfg.explorer}/api?module=logs&action=getLogs&fromBlock=0&toBlock=latest&address=${cfg.contract}&topic0=${cfg.abi.paidTopic}`, who = '0x' + word(address);
+  const [a, b] = await Promise.all([getJson(`${base}&topic2=${who}&topic0_2_opr=and`, {}, opt), getJson(`${base}&topic3=${who}&topic0_3_opr=and`, {}, opt)]);
+  const list = x => Array.isArray(x.body.result) ? x.body.result : [];
+  return historyRows(cfg, address, [...list(a), ...list(b)]);
+}
+
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const say=(t,c='')=>{$('msg').innerHTML=t?`<p class="${c}">${esc(t)}</p>`:''};
 const txLink=h=>CFG.explorer?`<a href="${CFG.explorer}/tx/${esc(h)}" target="_blank" rel="noopener" class="mono">${esc(h.slice(0,10))}…${esc(h.slice(-8))}</a>`:`<span class="mono">${esc(h)}</span>`;
@@ -368,12 +390,23 @@ async function viewReceipt(q){
   }catch(e){$('st').innerHTML=`<p class="bad">${esc(e.message)}</p>`;timer=setTimeout(tick,8000)}};
   tick();
 }
+async function viewHistory(q){
+  const given=new URLSearchParams(q).get('address')||'';
+  $('v').innerHTML=`<h2>My payments</h2><p>Payments an address made and received through PayLink, read from the chain. Nothing is stored about you.</p><form id="hf"><label for="ha">Address</label><input id="ha" class="mono" placeholder="0x…" autocomplete="off" value="${esc(given)}" required><button>Show payments</button><button type="button" class="s" id="hme">Use my wallet address</button></form><div id="hl" aria-live="polite"></div>`;
+  $('hme').onclick=async()=>{try{say('');location.hash='#history?address='+(await connect()).account}catch(e){say(e.message,'bad')}};
+  $('hf').onsubmit=e=>{e.preventDefault();location.hash='#history?address='+$('ha').value.trim().toLowerCase()};
+  if(!given) return;
+  $('hl').innerHTML='<p>Reading the chain…</p>';
+  try{const rows=await fetchHistory(CFG,given),WORD={paid:'Paid to',received:'Received from',self:'Paid to yourself'};
+    $('hl').innerHTML=rows.length?rows.slice(0,50).map(x=>`<div class="card"><div class="big">${x.direction==='received'?'+':x.direction==='paid'?'−':''}${esc(x.request.amount)} ${esc(x.request.symbol)}</div><dl><dt>${WORD[x.direction]}</dt><dd class="mono">${esc(checksum(x.other))}</dd><dt>When</dt><dd>${x.time?esc(new Date(x.time*1000).toISOString().replace('T',' ').slice(0,16))+' UTC, ':''}block ${x.block}</dd><dt>Receipt</dt><dd><a href="#receipt?${esc(requestQuery(x.request))}&tx=${esc(x.tx)}">Open receipt</a></dd></dl></div>`).join('')+(rows.length>50?'<p>Showing the latest 50.</p>':''):'<p>No PayLink payments for this address yet.</p>';
+  }catch(e){$('hl').innerHTML=`<p class="bad">Could not read the payments: ${esc(e.message)}</p>`}
+}
 async function viewStats(){
   $('v').innerHTML='<h2>Usage</h2><p>Counted in your browser from the Paid events of the PayLink contract. Anyone can repeat the count on the explorer.</p><div id="us"><p>Reading the chain…</p></div>';
   try{const u=await fetchUsage(CFG),row=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`;
     $('us').innerHTML=`<div class="card"><dl>${row('Payments',u.payments+(u.capped?' or more':''))}${row('Paying addresses',u.payers)}${row('Receiving addresses',u.recipients)}${row('Payments between two different addresses',u.twoSided)}${row('Addresses that paid more than once',u.repeatPayers)}${row('By token',esc(Object.entries(u.bySymbol).map(([k,v])=>v+' '+k).join(', ')||'none'))}${u.lastTime?row('Latest payment',esc(new Date(u.lastTime*1000).toISOString().replace('T',' ').slice(0,16))+' UTC'):''}</dl></div><p>An address is not a person: one person can use many addresses. These numbers include the developers' own test payments.</p><p><a href="${CFG.explorer}/address/${CFG.contract}?tab=logs" target="_blank" rel="noopener">See the events on the explorer</a></p>`;
   }catch(e){$('us').innerHTML=`<p class="bad">Could not read the usage numbers: ${esc(e.message)}</p>`}
 }
-function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):view==='stats'&&CFG.explorer&&CFG.contract?viewStats():viewCreate()}
+function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):view==='stats'&&CFG.explorer&&CFG.contract?viewStats():view==='history'&&CFG.explorer&&CFG.contract?viewHistory(q):viewCreate()}
 addEventListener('hashchange',route);route();
 </script></html>

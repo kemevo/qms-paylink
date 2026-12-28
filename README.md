@@ -15,6 +15,10 @@ Unofficial community tool. Testnet only. Not audited.
 
 The contract holds no funds, has no owner, no fee and no upgrade path.
 
+## My payments
+
+`#history` lists the payments an address made and received through PayLink, read from the contract's events in the visitor's browser, each with a link to its receipt. Tokens the page does not list are left out.
+
 ## Usage numbers
 
 `#stats` on the app counts payments, paying and receiving addresses, two-sided payments and repeat payers from the contract's `Paid` events, in the visitor's browser. An address is not a person, and the numbers include the developers' own test payments.
@@ -57,7 +61,7 @@ if (v.paid) ship(order); // true only for an exact match in a finalized block th
 npm install
 npm run compile   # contracts -> build/
 npm run build     # pages -> dist/
-npm test          # 25 unit and contract tests (starts a local anvil chain)
+npm test          # 26 unit and contract tests (starts a local anvil chain)
 npm run e2e       # 13 browser steps against a local chain, with a stand-in wallet
 ```
 

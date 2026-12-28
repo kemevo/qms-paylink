@@ -217,6 +217,28 @@ export async function fetchUsage(cfg, opt) {
   return { ...usageStats(cfg, logs), capped: logs.length >= 1000 };
 }
 
+// Payments an address made and received, newest first, each with what a receipt link needs.
+export function historyRows(cfg, address, logs) {
+  const me = low(address), seen = new Set(), rows = [];
+  for (const l of logs) {
+    const p = decodePaid(cfg, l), key = l.transactionHash + ':' + l.logIndex;
+    if (!p || seen.has(key) || (p.payer !== me && p.recipient !== me)) continue;
+    seen.add(key);
+    const t = cfg.tokens.find(t => low(t.address || ZERO) === low(p.token));
+    if (!t) continue; // a token this page does not list cannot be shown as an amount
+    rows.push({ tx: l.transactionHash, block: Number(l.blockNumber), time: Number(l.timeStamp || 0), direction: p.payer === me ? (p.recipient === me ? 'self' : 'paid') : 'received',
+      other: p.payer === me ? p.recipient : p.payer, request: { to: p.recipient, symbol: t.symbol, amount: formatUnits(p.amount, t.decimals), ref: p.ref, note: '' } });
+  }
+  return rows.sort((a, b) => b.block - a.block);
+}
+export async function fetchHistory(cfg, address, opt) {
+  if (!isAddress(address)) throw new Error('Enter a valid address');
+  const base = `${cfg.explorer}/api?module=logs&action=getLogs&fromBlock=0&toBlock=latest&address=${cfg.contract}&topic0=${cfg.abi.paidTopic}`, who = '0x' + word(address);
+  const [a, b] = await Promise.all([getJson(`${base}&topic2=${who}&topic0_2_opr=and`, {}, opt), getJson(`${base}&topic3=${who}&topic0_3_opr=and`, {}, opt)]);
+  const list = x => Array.isArray(x.body.result) ? x.body.result : [];
+  return historyRows(cfg, address, [...list(a), ...list(b)]);
+}
+
 export const config = {"name":"QMS Testnet","chainId":19480,"rpc":"https://rpc.testnet.qms.finance","explorer":"https://testnet.qmsscan.io","faucet":"https://faucet.testnet.qms.finance","currency":"QMS","contract":"0xc947b154660090dc9c3a14dd276883b755684990","tokens":[{"symbol":"QMS","address":null,"decimals":18},{"symbol":"USDC","address":"0xDd4D61DF875cc613E1372c78827a5F4C2741bf11","decimals":6},{"symbol":"USDT","address":"0x5D1386fC130143F92511bC2D18124D3E414ed429","decimals":6}],"demoRecipient":"0x0cAFdaDC962272c83Bf9D2E354efb5333C59eb7A","showUsage":false,"abi":{"pay":"62ee873b","payToken":"5237f0bc","approve":"095ea7b3","allowance":"dd62ed3e","balanceOf":"70a08231","paidTopic":"0x060bb954af967ecb7aa08a0072a7f8fe308ceee2f5d15f4a9d4a5275a5fe79e9"}};
 // Give tx when you know the transaction; without it the payment is looked up by reference.
 // paid is true only for a payment that matches every field, sits in a finalized block and that the explorer confirms too.

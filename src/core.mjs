@@ -212,3 +212,25 @@ export async function fetchUsage(cfg, opt) {
   const logs = Array.isArray(body.result) ? body.result : [];
   return { ...usageStats(cfg, logs), capped: logs.length >= 1000 };
 }
+
+// Payments an address made and received, newest first, each with what a receipt link needs.
+export function historyRows(cfg, address, logs) {
+  const me = low(address), seen = new Set(), rows = [];
+  for (const l of logs) {
+    const p = decodePaid(cfg, l), key = l.transactionHash + ':' + l.logIndex;
+    if (!p || seen.has(key) || (p.payer !== me && p.recipient !== me)) continue;
+    seen.add(key);
+    const t = cfg.tokens.find(t => low(t.address || ZERO) === low(p.token));
+    if (!t) continue; // a token this page does not list cannot be shown as an amount
+    rows.push({ tx: l.transactionHash, block: Number(l.blockNumber), time: Number(l.timeStamp || 0), direction: p.payer === me ? (p.recipient === me ? 'self' : 'paid') : 'received',
+      other: p.payer === me ? p.recipient : p.payer, request: { to: p.recipient, symbol: t.symbol, amount: formatUnits(p.amount, t.decimals), ref: p.ref, note: '' } });
+  }
+  return rows.sort((a, b) => b.block - a.block);
+}
+export async function fetchHistory(cfg, address, opt) {
+  if (!isAddress(address)) throw new Error('Enter a valid address');
+  const base = `${cfg.explorer}/api?module=logs&action=getLogs&fromBlock=0&toBlock=latest&address=${cfg.contract}&topic0=${cfg.abi.paidTopic}`, who = '0x' + word(address);
+  const [a, b] = await Promise.all([getJson(`${base}&topic2=${who}&topic0_2_opr=and`, {}, opt), getJson(`${base}&topic3=${who}&topic0_3_opr=and`, {}, opt)]);
+  const list = x => Array.isArray(x.body.result) ? x.body.result : [];
+  return historyRows(cfg, address, [...list(a), ...list(b)]);
+}

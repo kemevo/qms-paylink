@@ -133,3 +133,13 @@ test('usage numbers count addresses honestly', () => {
   assert.deepEqual({ ...u, bySymbol: undefined }, { payments: 3, payers: 2, recipients: 2, twoSided: 2, repeatPayers: 1, bySymbol: undefined, lastBlock: 32, lastTime: 100 });
   assert.deepEqual(u.bySymbol, { QMS: 3 });
 });
+
+import { historyRows } from '../src/core.mjs';
+test('payment history lists what an address paid and received, newest first, without duplicates', () => {
+  const l = (payer, to, block, i, o = {}) => ({ ...log({ topics: [TOPIC, REF, pad(payer), pad(to)] }), blockNumber: '0x' + block.toString(16), timeStamp: '0x64', transactionHash: '0x' + String(i).repeat(64), logIndex: '0x0', ...o });
+  const logs = [l(A, B, 10, 1), l(B, A, 30, 2), l(A, A, 20, 3), l(B, C, 40, 4), l(A, B, 10, 1), l(A, B, 50, 5, { address: TK })];
+  const rows = historyRows(cfg, A.toUpperCase().replace('0X', '0x'), logs);
+  assert.deepEqual(rows.map(r => [r.direction, r.block]), [['received', 30], ['self', 20], ['paid', 10]]);
+  assert.deepEqual(rows[2].request, { to: B, symbol: 'QMS', amount: '1.5', ref: REF, note: '' });
+  assert.equal(judge(cfg, makeRequest(cfg, rows[2].request), rc(), 100).status, 'final', 'a row rebuilds a request its receipt accepts');
+});

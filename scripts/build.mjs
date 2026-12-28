@@ -4,7 +4,7 @@ const at = f => new URL('../' + f, import.meta.url);
 const cfgFile = process.argv[2] || new URL('../config/qms-testnet.json', import.meta.url);
 const cfg = { ...JSON.parse(readFileSync(cfgFile)), abi: JSON.parse(readFileSync(at('src/abi.json'))) };
 const core = readFileSync(at('src/core.mjs'), 'utf8').replace(/^export /gm, '');
-const html = readFileSync(at('src/page.html'), 'utf8').replace('/*CONFIG*/', () => JSON.stringify(cfg)).replace('/*CORE*/', () => core).replace('/*NAV*/', () => process.argv[2] ? '' : (cfg.showUsage ? '<a href="#stats">Usage</a>' : '') + '<a href="shop">Demo shop for developers</a>');
+const html = readFileSync(at('src/page.html'), 'utf8').replace('/*CONFIG*/', () => JSON.stringify(cfg)).replace('/*CORE*/', () => core).replace('/*NAV*/', () => process.argv[2] ? '' : '<a href="#history">My payments</a>' + (cfg.showUsage ? '<a href="#stats">Usage</a>' : '') + '<a href="shop">Demo shop for developers</a>');
 const out = process.argv[3] || new URL('../dist/index.html', import.meta.url);
 mkdirSync(at('dist'), { recursive: true });
 writeFileSync(out, html);

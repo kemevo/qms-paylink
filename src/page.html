@@ -154,12 +154,23 @@ async function viewReceipt(q){
   }catch(e){$('st').innerHTML=`<p class="bad">${esc(e.message)}</p>`;timer=setTimeout(tick,8000)}};
   tick();
 }
+async function viewHistory(q){
+  const given=new URLSearchParams(q).get('address')||'';
+  $('v').innerHTML=`<h2>My payments</h2><p>Payments an address made and received through PayLink, read from the chain. Nothing is stored about you.</p><form id="hf"><label for="ha">Address</label><input id="ha" class="mono" placeholder="0x…" autocomplete="off" value="${esc(given)}" required><button>Show payments</button><button type="button" class="s" id="hme">Use my wallet address</button></form><div id="hl" aria-live="polite"></div>`;
+  $('hme').onclick=async()=>{try{say('');location.hash='#history?address='+(await connect()).account}catch(e){say(e.message,'bad')}};
+  $('hf').onsubmit=e=>{e.preventDefault();location.hash='#history?address='+$('ha').value.trim().toLowerCase()};
+  if(!given) return;
+  $('hl').innerHTML='<p>Reading the chain…</p>';
+  try{const rows=await fetchHistory(CFG,given),WORD={paid:'Paid to',received:'Received from',self:'Paid to yourself'};
+    $('hl').innerHTML=rows.length?rows.slice(0,50).map(x=>`<div class="card"><div class="big">${x.direction==='received'?'+':x.direction==='paid'?'−':''}${esc(x.request.amount)} ${esc(x.request.symbol)}</div><dl><dt>${WORD[x.direction]}</dt><dd class="mono">${esc(checksum(x.other))}</dd><dt>When</dt><dd>${x.time?esc(new Date(x.time*1000).toISOString().replace('T',' ').slice(0,16))+' UTC, ':''}block ${x.block}</dd><dt>Receipt</dt><dd><a href="#receipt?${esc(requestQuery(x.request))}&tx=${esc(x.tx)}">Open receipt</a></dd></dl></div>`).join('')+(rows.length>50?'<p>Showing the latest 50.</p>':''):'<p>No PayLink payments for this address yet.</p>';
+  }catch(e){$('hl').innerHTML=`<p class="bad">Could not read the payments: ${esc(e.message)}</p>`}
+}
 async function viewStats(){
   $('v').innerHTML='<h2>Usage</h2><p>Counted in your browser from the Paid events of the PayLink contract. Anyone can repeat the count on the explorer.</p><div id="us"><p>Reading the chain…</p></div>';
   try{const u=await fetchUsage(CFG),row=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`;
     $('us').innerHTML=`<div class="card"><dl>${row('Payments',u.payments+(u.capped?' or more':''))}${row('Paying addresses',u.payers)}${row('Receiving addresses',u.recipients)}${row('Payments between two different addresses',u.twoSided)}${row('Addresses that paid more than once',u.repeatPayers)}${row('By token',esc(Object.entries(u.bySymbol).map(([k,v])=>v+' '+k).join(', ')||'none'))}${u.lastTime?row('Latest payment',esc(new Date(u.lastTime*1000).toISOString().replace('T',' ').slice(0,16))+' UTC'):''}</dl></div><p>An address is not a person: one person can use many addresses. These numbers include the developers' own test payments.</p><p><a href="${CFG.explorer}/address/${CFG.contract}?tab=logs" target="_blank" rel="noopener">See the events on the explorer</a></p>`;
   }catch(e){$('us').innerHTML=`<p class="bad">Could not read the usage numbers: ${esc(e.message)}</p>`}
 }
-function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):view==='stats'&&CFG.explorer&&CFG.contract?viewStats():viewCreate()}
+function route(){clearTimeout(timer);say('');const h=location.hash.slice(1),[view,q='']=h.split('?');view==='pay'?viewPay(q):view==='receipt'?viewReceipt(q):view==='stats'&&CFG.explorer&&CFG.contract?viewStats():view==='history'&&CFG.explorer&&CFG.contract?viewHistory(q):viewCreate()}
 addEventListener('hashchange',route);route();
 </script></html>
