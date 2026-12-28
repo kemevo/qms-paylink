@@ -374,7 +374,8 @@ async function viewPay(q){
 let timer=null;
 async function viewReceipt(q){
   let r;const tx=new URLSearchParams(q).get('tx'); try{r=parseRequest(CFG,q)}catch(e){$('v').innerHTML='';return say('This receipt link is not valid: '+e.message,'bad')}
-  $('v').innerHTML=`<h2>Receipt</h2><div id="st"><p>Checking the chain…</p></div>${details(r)}<button class="s" id="cp">Copy receipt link</button><span id="dl"></span>`;
+  $('v').innerHTML=`<h2>Receipt</h2><div id="st"><p>Checking the chain…</p></div>${details(r)}<div id="rsig"></div><button class="s" id="cp">Copy receipt link</button><span id="dl"></span>`;
+  if(r.sig) signedBy(CFG,r).then(w=>{if(!$('rsig'))return;$('rsig').innerHTML=w==='recipient'?'<p class="ok">This request was signed by the receiving wallet.</p>':w==='invalid'?'<p class="bad">The signature on this link does not match the request shown here.</p>':''}).catch(()=>{if($('rsig'))$('rsig').innerHTML='<p class="warn">Could not check the signature on this request.</p>'});
   $('cp').onclick=async()=>{await navigator.clipboard.writeText(location.href);say('Receipt link copied.','ok')};
   const TEXT={final:['ok','Paid and final','This payment is in a finalized block and cannot be reversed.'],'awaiting finality':['warn','Paid, not final yet',''],'awaiting explorer':['warn','Paid, second check pending','The RPC reports this payment as final. The explorer has not listed it yet, which is normal for a short while. This page updates by itself.'],
     failed:['bad','Payment failed','The transaction was included but reverted. No funds moved.'],'not found':['warn','Not on chain yet','The network has not included this transaction.'],

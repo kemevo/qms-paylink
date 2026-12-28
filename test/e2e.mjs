@@ -83,6 +83,8 @@ try {
     const signed = await p.inputValue('#url'); assert.match(signed, /sig=0x[0-9a-f]{130}/);
     await p.goto(signed); await p.reload();
     await p.waitForFunction(() => document.querySelector('#sig').innerText.includes('Signed by the receiving wallet')); assert.equal(await p.isVisible('#pay'), true);
+    await p.goto(signed.replace('#pay?', '#receipt?') + '&tx=0x' + '1'.repeat(64)); await p.reload();
+    await p.waitForFunction(() => document.querySelector('#rsig').innerText.includes('signed by the receiving wallet'));
     for (const forged of [signed.replace('amount=0.2', 'amount=20'), signed.replace('note=Rent', 'note=Refund'), signed.replace(payer.toLowerCase(), shop.toLowerCase())]) {
       await p.goto(forged); await p.reload();
       await p.waitForFunction(() => document.querySelector('#sig').innerText.includes('does not match')); assert.equal(await p.isVisible('#pay'), false);
