@@ -35,6 +35,7 @@ button:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--sh)}
 button.s{background:var(--card);color:var(--fg)}
 button:disabled{opacity:.55;cursor:default;transform:none;box-shadow:4px 4px 0 var(--sh)}
 :focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+footer{margin-top:48px;padding-top:12px;border-top:2px dashed var(--soft);font-size:14px}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 .card{position:relative;background:var(--card);border:2px solid var(--line);border-radius:10px 10px 0 0;padding:20px 20px 26px;margin:20px 0 30px;box-shadow:6px 6px 0 var(--sh)}
 .card::after{content:"";position:absolute;left:-2px;right:-2px;bottom:-12px;height:12px;background:linear-gradient(135deg,var(--card) 50%,transparent 50%) 0 0/16px 12px repeat-x,linear-gradient(225deg,var(--card) 50%,transparent 50%) 0 0/16px 12px repeat-x}
@@ -55,7 +56,7 @@ code{font-family:ui-monospace,monospace;font-size:.92em}
 .shop{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:center}
 .shop p{margin:0}.shop .done{grid-column:1/-1}.shop button{margin:0}
 .emoji{font-size:30px;line-height:1}
-</style><main><header><a class="logo" href="#"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="#c8321a" stroke="currentColor" stroke-width="2.5"/><path d="M12 10h16v20l-4-3-4 3-4-3-4 3z" fill="#fffdf8" stroke="#1c1a16" stroke-width="2" stroke-linejoin="round"/><path d="M16 19l3 3 6-7" fill="none" stroke="#0b6e55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>PayLink</h1></a><span class="pill" id="net"></span></header><p id="tag"></p><nav><a href="#">New request</a>/*NAV*/</nav><div id="v"></div><div id="msg" aria-live="polite"></div></main>
+</style><main><header><a class="logo" href="#"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="#c8321a" stroke="currentColor" stroke-width="2.5"/><path d="M12 10h16v20l-4-3-4 3-4-3-4 3z" fill="#fffdf8" stroke="#1c1a16" stroke-width="2" stroke-linejoin="round"/><path d="M16 19l3 3 6-7" fill="none" stroke="#0b6e55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>PayLink</h1></a><span class="pill" id="net"></span></header><p id="tag"></p><nav><a href="#">New request</a>/*NAV*/</nav><div id="v"></div><div id="msg" aria-live="polite"></div>/*FOOT*/</main>
 <script type="module">
 const CFG = /*CONFIG*/;
 /*CORE*/

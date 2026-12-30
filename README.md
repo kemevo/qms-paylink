@@ -50,7 +50,7 @@ if (v.paid) ship(order); // true only for an exact match in a finalized block th
 ## Files
 
 - `contracts/PayLink.sol`: the contract. `contracts/TestToken.sol`: tokens used only by tests.
-- `src/core.mjs`: request, payment and receipt logic. `src/page.html`: the app. `src/deploy.html`: one-click deployment page.
+- `src/core.mjs`: request, payment and receipt logic. `src/page.html`: the app. `src/footer.html`: its footer. `src/deploy.html`: one-click deployment page.
 - `config/qms-testnet.json`: network settings. `contract` holds the deployed contract address; change it and rebuild to point the pages at another deployment.
 - `src/embed.js`: the button script. `src/verify.js`: the server-side check. `src/shop.html`: the demo shop.
 - `dist/`: the built files (`index.html`, `deploy.html`, `shop.html`, `paylink.js`, `paylink-verify.js`).
@@ -64,6 +64,12 @@ npm run build     # pages -> dist/
 npm test          # 26 unit and contract tests (starts a local anvil chain)
 npm run e2e       # 13 browser steps against a local chain, with a stand-in wallet
 ```
+
+## Who it is for and what is next
+
+PayLink is for testnet users, small sellers and dapp teams who want to add a pay button. So far every payment is our own test between our own wallets, and we are looking for outside testers.
+
+Planned, not built yet: one-transaction token payments with permit, payments from smart accounts, and a paid hosted tier for businesses (webhooks on finalized payments, invoices, exports). Links and receipts stay free, and the contract takes no fee.
 
 ## Limits
 
